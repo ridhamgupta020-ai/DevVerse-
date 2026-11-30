@@ -1,9 +1,82 @@
-import{useCallback,useEffect,useMemo,useRef,useState}from'react';import Editor from'@monaco-editor/react';import{Play,Square,Copy,Download,RotateCcw,Share2,Sun,Moon,Terminal,ChevronDown,Code2,LoaderCircle,Check,ExternalLink}from'lucide-react';import{starters}from'./starters';
-type Lang={id:string;name:string;version:string;monaco:string;extension:string};type Result={stdout:string;stderr:string;exitCode:number|null;timeMs:number;status:string};
-const localLangs:Lang[]=[{id:'python',name:'Python',version:'3.13',monaco:'python',extension:'py'},{id:'javascript',name:'JavaScript',version:'Node LTS',monaco:'javascript',extension:'js'}];
-const fallback:Lang[]=[...localLangs,...[['java','Java','OpenJDK 21','java'],['c','C','GCC 14','c'],['cpp','C++','G++ 14','cpp'],['go','Go','1.23','go'],['rust','Rust','1.83','rust'],['typescript','TypeScript','5.x / Node LTS','typescript'],['php','PHP','8.4','php'],['ruby','Ruby','3.4','ruby'],['bash','Bash','5.2','shell']].map(([id,name,version,monaco])=>({id,name,version,monaco,extension:id==='cpp'?'cpp':id==='typescript'?'ts':id==='bash'?'sh':id}))];
+import{useCallback,useEffect,useMemo,useRef,useState}from'react';
+import Editor from'@monaco-editor/react';
+import{Play,Square,Copy,Download,RotateCcw,Share2,Sun,Moon,Terminal,ChevronDown,Code2,LoaderCircle,Check,ExternalLink}from'lucide-react';
+import{starters}from'./starters';
+
+
+type Lang={
+  id:string;
+  name:string;
+  version:string;
+  monaco:string;
+  extension:string
+};
+type Result={
+  stdout:string;
+  stderr:string;
+  exitCode:number|null;
+  timeMs:number;
+  status:string
+};
+
+
+const localLangs:Lang[]=[{
+  id:'python',
+  name:'Python',
+  version:'3.13',
+  monaco:'python',
+  extension:'py'
+},
+{id:'javascript',
+  name:'JavaScript',
+  version:'Node LTS',
+  monaco:'javascript',
+  extension:'js'
+}];
+const fallback:Lang[]=[
+  ...localLangs,
+  ...[['java','Java','OpenJDK 21','java'],
+  ['c','C','GCC 14','c'],
+  ['cpp','C++','G++ 14','cpp'],
+  ['go','Go','1.23','go'],
+  ['rust','Rust','1.83','rust'],
+  ['typescript','TypeScript','5.x / Node LTS','typescript'],
+  ['php','PHP','8.4','php'],['ruby','Ruby','3.4','ruby'],
+  ['bash','Bash','5.2','shell']
+].map(([id,name,version,monaco])=>({
+  id,
+  name,
+  version,
+  monaco,
+  extension:id==='cpp'?'cpp':id==='typescript'?'ts':id==='bash'?'sh':id}
+))];
+
 const API=(import.meta.env.VITE_API_URL||'').replace(/\/$/,'');
-export default function App(){const[langs,setLangs]=useState(fallback),[language,setLanguage]=useState('javascript'),[code,setCode]=useState(starters.javascript),[files,setFiles]=useState<Array<{filename:string;code:string}>>([]),[activeFile,setActiveFile]=useState(''),[stdin,setStdin]=useState(''),[result,setResult]=useState<Result|null>(null),[tab,setTab]=useState<'output'|'errors'|'stdin'>('output'),[fontSize,setFontSize]=useState(14),[theme,setTheme]=useState<'vs-dark'|'light'>(()=>localStorage.getItem('devverse-theme')==='light'?'light':'vs-dark'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false),[mobilePane,setMobilePane]=useState<'editor'|'console'>('editor');const worker=useRef<Worker|null>(null),apiAbort=useRef<AbortController|null>(null),requestId=useRef(0),timeoutRef=useRef<ReturnType<typeof setTimeout>|null>(null),editorRef=useRef<any>(null);
+
+
+export default function App(){
+  const[langs,setLangs]=useState(fallback),
+  [language,setLanguage]=useState('javascript'),
+  [code,setCode]=useState(starters.javascript),
+  [files,setFiles]=useState<Array<{filename:string;
+    code:string}>>([]),
+    [activeFile,setActiveFile]=useState(''),
+    [stdin,setStdin]=useState(''),
+    [result,setResult]=useState<Result|null>(null),
+    [tab,setTab]=useState<'output'|'errors'|'stdin'>('output'),
+    [fontSize,setFontSize]=useState(14),
+    [theme,setTheme]=useState<'vs-dark'|'light'>(()=>localStorage.getItem('devverse-theme')==='light'?'light':'vs-dark'),
+    [busy,setBusy]=useState(false),
+    [error,setError]=useState(''),
+    [copied,setCopied]=useState(false),
+    [mobilePane,setMobilePane]=useState<'editor'|'console'>('editor');
+
+    const worker=useRef<Worker|null>(null),
+    apiAbort=useRef<AbortController|null>(null),
+    requestId=useRef(0),
+    timeoutRef=useRef<ReturnType<typeof setTimeout>|null>(null),
+    editorRef=useRef<any>(null);
+    
  useEffect(()=>{fetch(`${API}/api/v1/languages`).then(r=>r.ok?r.json():Promise.reject()).then((l:Lang[])=>setLangs([...localLangs,...l.filter(x=>!localLangs.some(b=>b.id===x.id))])).catch(()=>setLangs(fallback));},[]);
  const hashApplied=useRef(false);
  useEffect(()=>{const saved=localStorage.getItem(`devverse-code-${language}`);let decoded='';if(!hashApplied.current){hashApplied.current=true;const hash=location.hash.slice(1);try{decoded=hash?decodeURIComponent(escape(atob(hash))):'';}catch{}}setCode(decoded||saved||starters[language]||'');try{setFiles(JSON.parse(localStorage.getItem(`devverse-files-${language}`)||'[]'));}catch{setFiles([]);}const ext=fallback.find(l=>l.id===language)?.extension||'txt';setActiveFile(`main.${ext}`);setResult(null);setError('');},[language]);

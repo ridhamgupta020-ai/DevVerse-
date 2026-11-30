@@ -7,23 +7,38 @@ const docker = new Docker({
 });
 const LIMIT = 64 * 1024;
 type Status = 'success'|'compile_error'|'runtime_error'|'timeout'|'memory_limit';
-type Result = { stdout:string; stderr:string; exitCode:number|null; 
-  timeMs:number; status:Status 
+type Result = { stdout:string; 
+  stderr:string; 
+  exitCode:number|null; 
+  timeMs:number; 
+  status:Status;
 };
 function tarFiles(files:Array<{name:string;content:Buffer}>):Buffer {
+
   const entries:Buffer[]=[];
-  for(const {name,content} of files){const header=Buffer.alloc(512);
-  Buffer.from(name).copy(header,0);header.write('0000644\0',100);
+
+  for(const {name,content} of files){
+  const header=Buffer.alloc(512);
+  Buffer.from(name).copy(header,0);
+  header.write('0000644\0',100);
   header.write('0000000\0',108);
   header.write('0000000\0',116);
-  header.write(content.length.toString(8).padStart(11,'0')+'\0',124);header.write('00000000000\0',136);
-  header[156]=48;header.write('ustar\0',257);header.write('00',263);header.fill(32,148,156);let checksum=0;
-  for(const byte of header)checksum+=byte;header.write(checksum.toString(8).padStart(6,'0')+'\0 ',148);
-  const body=Buffer.alloc(Math.ceil(content.length/512)*512);content.copy(body);entries.push(header,body);
+  header.write(content.length.toString(8).padStart(11,'0')+'\0',124);
+  header.write('00000000000\0',136);
+  header[156]=48;header.write('ustar\0',257);header.write('00',263);
+  header.fill(32,148,156);
+  let checksum=0;
+  for(const byte of header)checksum+=byte;
+  header.write(checksum.toString(8).padStart(6,'0')+'\0 ',148);
+  const body=Buffer.alloc(Math.ceil(content.length/512)*512);
+  content.copy(body);entries.push(header,body);
  }
   return Buffer.concat([...entries,Buffer.alloc(1024)]);
 }
-async function output(stream:NodeJS.ReadableStream):Promise<{stdout:string;stderr:string}> {
+async function output(stream:NodeJS.ReadableStream):Promise<{
+  stdout:string;
+  stderr:string;
+}> {
   return new Promise((resolve,reject)=>{ let out=Buffer.alloc(0),err=Buffer.alloc(0),outTruncated=false,errTruncated=false;
     const sink=(which:'out'|'err')=>({write:(chunk:Buffer)=>{const prev=which==='out'?out:err,remaining=LIMIT-32-prev.length;
       if(chunk.length>remaining){if(which==='out')outTruncated=true;else errTruncated=true;

@@ -11,15 +11,61 @@ import { execute } from './runner.js';
 
 const log=pino({level:process.env.LOG_LEVEL||'info'}); const app=express();
 const origins=(process.env.ALLOWED_ORIGINS||'http://localhost:5173').split(',').map(s=>s.trim()).filter(Boolean);
-app.disable('x-powered-by'); if(process.env.TRUST_PROXY){const trust=process.env.TRUST_PROXY;app.set('trust proxy',/^\d+$/.test(trust)?Number(trust):trust);} app.use(helmet()); app.use(cors({origin(origin,cb){if(!origin||origins.includes(origin))return cb(null,true);cb(new Error('Origin not allowed'));},methods:['GET','POST'],allowedHeaders:['Content-Type']})); app.use(express.json({limit:'170kb'})); app.use(pinoHttp({logger:log}));
+
+//app.use(express.json({limit:'170kb'}));
+app.disable('x-powered-by'); 
+if(process.env.TRUST_PROXY){
+  const trust=process.env.TRUST_PROXY;
+  app.set('trust proxy',/^\d+$/.test(trust)?Number(trust):trust);
+} 
+app.use(helmet()); 
+app.use(cors({origin(origin,cb){if(!origin||origins.includes(origin))return cb(null,true);
+  cb(new Error('Origin not allowed'));},
+  methods:['GET','POST'],
+  allowedHeaders:['Content-Type']}));
+  app.use(express.json({limit:'170kb'})); 
+  app.use(pinoHttp({logger:log}));
 app.use('/api/',rateLimit({windowMs:Number(process.env.RATE_LIMIT_WINDOW_MS)||60_000,limit:Number(process.env.RATE_LIMIT_MAX)||20,standardHeaders:true,legacyHeaders:false}));
 app.get('/health',(_req,res)=>res.json({status:'ok'}));
 app.get('/api/v1/languages',(_req,res)=>res.json(Object.values(languages).map(({id,name,version,monaco,extension})=>({id,name,version,monaco,extension}))));
-const schema=z.object({language:z.string(),code:z.string().min(1).max(100*1024),stdin:z.string().max(64*1024).default(''),files:z.array(z.object({filename:z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/),code:z.string().max(100*1024)}).strict()).max(8).default([])}).strict();
-const concurrency=Math.max(1,Number(process.env.RUN_CONCURRENCY)||4),queueMax=Math.max(0,Number(process.env.RUN_QUEUE_MAX)||20); let active=0;const queue:Array<()=>void>=[];
-function slot():Promise<()=>void>{return new Promise((resolve,reject)=>{const grant=()=>{active++;resolve(()=>{active--;queue.shift()?.();});};if(active<concurrency)grant();else if(queue.length<queueMax)queue.push(grant);else reject(new Error('Execution queue is full. Try again shortly.'));});}
+
+
+
+const schema=z.object({
+  language:z.string(),
+  code:z.string().min(1).max(100*1024),
+  stdin:z.string().max(64*1024).default(''),
+  files:z.array(z.object({
+    filename:z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/),
+    code:z.string().max(100*1024)
+  }).strict()).max(8).default([])
+}).strict();
+
+
+const concurrency=Math.max( 1,
+  Number(process.env.RUN_CONCURRENCY)||4),
+queueMax=Math.max(0,
+  Number(process.env.RUN_QUEUE_MAX)||20); 
+let active=0;
+const queue:Array<()=>void>=[];
+
+
+function slot():Promise<()=>void>{
+  return new Promise((resolve,reject)=>{const grant=()=>{active++;
+    resolve(()=>{active--;
+      queue.shift()?.();
+    });};
+    if(active<concurrency)grant();
+    else if(queue.length<queueMax)queue.push(grant);
+    else reject(new Error('Execution queue is full. Try again shortly.'));
+   })
+ ;}
 app.post('/api/v1/execute',async(req,res)=>{
-  const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:'Invalid request. Provide language, code (up to 100 KB), and optional stdin.'});
+  const parsed=schema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({
+    error:'Invalid request. Provide language, code (up to 100 KB), and optional stdin.'
+  });
+
   const sourceBytes=Buffer.byteLength(parsed.data.code,'utf8')+parsed.data.files.reduce((n,f)=>n+Buffer.byteLength(f.code,'utf8'),0);
   if(sourceBytes>100*1024||Buffer.byteLength(parsed.data.stdin,'utf8')>64*1024)return res.status(413).json({error:'All source files are limited to 100 KB combined and stdin to 64 KB.'});
   const cfg=languages[parsed.data.language];if(!cfg||cfg.id==='javascript'||cfg.id==='python')return res.status(400).json({error:'This language runs in the browser.'});
@@ -27,8 +73,19 @@ app.post('/api/v1/execute',async(req,res)=>{
   if(parsed.data.files.length&& !['java','c','cpp'].includes(cfg.id))return res.status(400).json({error:'Multiple files are currently supported for Java, C and C++.'});
   let release:(()=>void)|undefined;
   const controller=new AbortController();req.on('aborted',()=>controller.abort());
-  try {release=await slot();if(!req.aborted){const result=await execute(cfg,parsed.data.code,parsed.data.stdin,controller.signal,parsed.data.files);if(!res.destroyed)res.json(result);}}
-  catch(error){log.error({err:error},'execution failed');if(!res.headersSent)res.status(error instanceof Error&&error.message.startsWith('Execution queue')?429:503).json({error:'Execution could not start. Check runner images and Docker availability.'});}
+  try {release=await slot();
+    if(!req.aborted){
+      const result=await execute(
+        cfg,
+        parsed.data.code,
+        parsed.data.stdin,
+        controller.signal,
+        parsed.data.files
+      );
+      if(!res.destroyed)res.json(result);
+    }}
+  catch(error){log.error({err:error},'execution failed');
+  if(!res.headersSent)res.status(error instanceof Error&&error.message.startsWith('Execution queue')?429:503).json({error:'Execution could not start. Check runner images and Docker availability.'});}
   finally{release?.();}
 });
 app.use((err:unknown,_req:express.Request,res:express.Response,
