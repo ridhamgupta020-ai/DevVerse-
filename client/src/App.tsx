@@ -76,19 +76,126 @@ export default function App(){
     requestId=useRef(0),
     timeoutRef=useRef<ReturnType<typeof setTimeout>|null>(null),
     editorRef=useRef<any>(null);
-    
+
  useEffect(()=>{fetch(`${API}/api/v1/languages`).then(r=>r.ok?r.json():Promise.reject()).then((l:Lang[])=>setLangs([...localLangs,...l.filter(x=>!localLangs.some(b=>b.id===x.id))])).catch(()=>setLangs(fallback));},[]);
  const hashApplied=useRef(false);
- useEffect(()=>{const saved=localStorage.getItem(`devverse-code-${language}`);let decoded='';if(!hashApplied.current){hashApplied.current=true;const hash=location.hash.slice(1);try{decoded=hash?decodeURIComponent(escape(atob(hash))):'';}catch{}}setCode(decoded||saved||starters[language]||'');try{setFiles(JSON.parse(localStorage.getItem(`devverse-files-${language}`)||'[]'));}catch{setFiles([]);}const ext=fallback.find(l=>l.id===language)?.extension||'txt';setActiveFile(`main.${ext}`);setResult(null);setError('');},[language]);
- useEffect(()=>{localStorage.setItem(`devverse-code-${language}`,code);},[language,code]);useEffect(()=>{localStorage.setItem(`devverse-files-${language}`,JSON.stringify(files));},[language,files]);useEffect(()=>{localStorage.setItem('devverse-theme',theme);},[theme]);
+ useEffect(()=>{const saved=localStorage.getItem(`devverse-code-${language}`);
+ let decoded='';
+ if(!hashApplied.current){hashApplied.current=true;
+  const hash=location.hash.slice(1);
+  try{decoded=hash?decodeURIComponent(escape(atob(hash))):'';
+  }catch{}
+     }
+  setCode(decoded||saved||starters[language]||'');
+  try{setFiles(JSON.parse(localStorage.getItem(`devverse-files-${language}`)||'[]'));   
+    }
+  catch{setFiles([]);
+  }const ext=fallback.find(l=>l.id===language)?.extension||'txt';
+  setActiveFile(`main.${ext}`);setResult(null);setError('');
+},
+[language]);
+ useEffect(()=>{localStorage.setItem(`devverse-code-${language}`,code);
+},[language,code]);
+useEffect(()=>{localStorage.setItem(`devverse-files-${language}`,
+  JSON.stringify(files));},[language,files]);
+  useEffect(()=>{localStorage.setItem('devverse-theme',theme);
+  },[theme]);
  const current=useMemo(()=>langs.find(l=>l.id===language)||fallback.find(l=>l.id===language)!,[langs,language]);
- const mainFilename=`main.${current.extension}`;const displayCode=activeFile===mainFilename?code:(files.find(f=>f.filename===activeFile)?.code||'');
- const finish=(r:Result)=>{setResult(r);setBusy(false);if(timeoutRef.current)clearTimeout(timeoutRef.current);};
- const stop=useCallback(()=>{if(worker.current){worker.current.terminate();worker.current=null;}apiAbort.current?.abort();apiAbort.current=null;if(timeoutRef.current)clearTimeout(timeoutRef.current);setBusy(false);finish({stdout:'',stderr:'Execution stopped.',exitCode:null,timeMs:0,status:'timeout'});},[]);
- const run=useCallback(async()=>{if(busy)return;setBusy(true);setError('');setResult(null);setMobilePane('console');const begin=performance.now();if(language==='javascript'||language==='python'){
-   const w=new Worker(new URL('./browser.worker.ts',import.meta.url),{type:'module'});worker.current=w;const id=++requestId.current;w.onmessage=e=>{if(e.data.id!==id)return;finish({...e.data,timeMs:Math.round(performance.now()-begin)});w.terminate();worker.current=null;};w.onerror=e=>{finish({stdout:'',stderr:e.message,exitCode:1,timeMs:Math.round(performance.now()-begin),status:'runtime_error'});w.terminate();worker.current=null;};w.postMessage({id,language,code,stdin});timeoutRef.current=setTimeout(()=>{w.terminate();worker.current=null;finish({stdout:'',stderr:'Execution timed out after 5 seconds.',exitCode:null,timeMs:5000,status:'timeout'});},5000);return;
+ const mainFilename=`main.${current.extension}`;
+ const displayCode=activeFile===mainFilename?code:(files.find(f=>f.filename===activeFile)?.code||'');
+ const finish=(r:Result)=>{
+setResult(r);
+ setBusy(false);if(timeoutRef.current)clearTimeout(timeoutRef.current);
+};
+ const stop=useCallback(()=>{if(worker.current){worker.current.terminate();
+ worker.current=null;
+ }
+ apiAbort.current?.abort();
+ apiAbort.current=null;
+ if(timeoutRef.current)clearTimeout(timeoutRef.current);setBusy(false);
+ finish({
+  stdout:'',
+  stderr:'Execution stopped.',
+  exitCode:null,
+  timeMs:0,
+  status:'timeout'
+ });
+},[]);
+ const run=useCallback(async()=>{
+  if(busy)return;setBusy(true);
+  setError('');
+  setResult(null);
+  setMobilePane('console');
+  const begin=performance.now();
+  if(language==='javascript'||language==='python'){
+   const w=new Worker(new URL('./browser.worker.ts',
+    import.meta.url),
+    {
+      type:'module'
+    });
+    worker.current=w;
+    const id=++requestId.current;
+    w.onmessage=e=>{if(e.data.id!==id)return;
+      finish({...e.data,timeMs:Math.round(performance.now()-begin)});
+      w.terminate();
+      worker.current=null;
+    };
+    w.onerror=e=>{
+      finish({
+        stdout:'',
+        stderr:e.message,
+        exitCode:1,
+        timeMs:Math.round(performance.now()-begin),
+        status:'runtime_error'
+      });
+      w.terminate();
+      worker.current=null;
+    };
+    w.postMessage({id,language,code,stdin});
+    timeoutRef.current=setTimeout(()=>{
+      w.terminate();
+      worker.current=null;
+      finish({
+        stdout:'',
+        stderr:'Execution timed out after 5 seconds.',
+        exitCode:null,
+        timeMs:5000,
+        status:'timeout'
+      });
+    },5000);
+  return;
    }
-   apiAbort.current=new AbortController();try{const response=await fetch(`${API}/api/v1/execute`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language,code,stdin,files}),signal:apiAbort.current.signal});if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(body.error||`Server returned ${response.status}`);}const r=await response.json();finish(r);}catch(e){if(e instanceof DOMException&&e.name==='AbortError')return;if(language==='javascript'||language==='python')return;setError(`Backend unavailable: ${e instanceof Error?e.message:'Connection failed'}. JavaScript and Python are available in browser mode.`);finish({stdout:'',stderr:'',exitCode:null,timeMs:Math.round(performance.now()-begin),status:'runtime_error'});}finally{apiAbort.current=null;}
+   apiAbort.current=new AbortController();
+   try{
+    const response=await fetch(`${API}/api/v1/execute`,
+      {
+        method:'POST',
+        headers:{
+          'Content-Type':'application/json'
+        },
+        body:JSON.stringify({
+          language,code,stdin,files
+        }),
+        signal:apiAbort.current.signal
+      });
+      if(!response.ok){
+        const body=await response.json().catch(()=>({}));
+        throw Error(body.error||`Server returned ${response.status}`);
+      }
+      const r=await response.json();
+      finish(r);}catch(e){if(e instanceof DOMException&&e.name==='AbortError')return;
+        if(language==='javascript'||language==='python')return;
+        setError(`Backend unavailable: ${e instanceof Error?e.message:'Connection failed'}. JavaScript and Python are available in browser mode.`);
+        finish({
+          stdout:'',
+          stderr:'',
+          exitCode:null,
+          timeMs:Math.round(performance.now()-begin),
+          status:'runtime_error'
+        });}
+        finally{
+          apiAbort.current=null;  
+        }
  },[busy,language,code,stdin,files]);useEffect(()=>{const fn=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();void run();}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn);},[run]);
  const setActiveCode=(value:string)=>{if(activeFile===mainFilename)setCode(value);else setFiles(prev=>prev.map(f=>f.filename===activeFile?{...f,code:value}:f));};
  const addFile=()=>{if(!['java','c','cpp'].includes(language)||files.length>=8)return;const ext=language==='java'?'.java':'.h';const name=prompt(`New ${language==='java'?'Java class':'header'} filename`,language==='java'?'Helper.java':'helpers.h');if(!name)return;if(!/^(?!\.{1,2}$)[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(name)||!name.endsWith(ext)||name===mainFilename||files.some(f=>f.filename===name)){setError(`Use a unique filename ending in ${ext}.`);return;}setFiles(prev=>[...prev,{filename:name,code:''}]);setActiveFile(name);};
