@@ -65,8 +65,8 @@ async function exec(container:Docker.Container, cmd:string[], stdin:string, time
 
   const outputPromise=output(stream); 
   let timedOut=false;
-  const timer=setTimeout(()=>{t
-    imedOut=true;
+  const timer=setTimeout(()=>{
+    timedOut=true;
     void container.kill().catch(()=>undefined);
   },timeoutMs);
 
@@ -92,15 +92,6 @@ export async function execute(cfg:LanguageConfig, code:string, stdin:string, sig
     AttachStdout:false,
     AttachStderr:false,
     NetworkDisabled:true,
-    ReadonlyRootfs:true,
-    Memory:128*1024*1024,
-    MemorySwap:128*1024*1024,
-    NanoCpus:500_000_000,
-    PidsLimit:64,
-    CapDrop:['ALL'],
-    SecurityOpt:['no-new-privileges:true'],
-    Tmpfs:{'/tmp':'rw,nosuid,size=16m,mode=1777'},
-
     HostConfig:{
       NetworkMode:'none',
       ReadonlyRootfs:true,
