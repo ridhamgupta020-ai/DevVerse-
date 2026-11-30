@@ -93,7 +93,7 @@ app.use((err:unknown,_req:express.Request,res:express.Response,
   const status=err&&typeof err==='object'&&'status'in err?Number((err as {status:number}).status):403;
   res.status(status===400||status===413?status:403).json({error:status===413?'Request body is too large.':status===400?'Request body must be valid JSON.':'Request origin is not allowed.'});
   });
-const port=Number(process.env.PORT)||3001;
+const port=Number(process.env.PORT)||5000;
 const server=app.listen(port,()=>log.info({port},'DevVerse API listening'));
 
 async function shutdown(signal:string){

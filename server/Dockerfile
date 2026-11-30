@@ -4,5 +4,5 @@ COPY package.json ./
 RUN npm install
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
-EXPOSE 3001
+EXPOSE 5000
 CMD ["node","dist/src/index.js"]

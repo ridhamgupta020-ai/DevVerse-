@@ -18,12 +18,12 @@ Add a language by adding one config entry in `server/src/languages.ts` and a Doc
 
 Requirements: Node.js 20+, npm, Docker Engine/Desktop and Docker Compose v2.
 
-1. Copy `server/.env.example` to `server/.env` and set `ALLOWED_ORIGINS=http://localhost:5173`. Copy `client/.env.example` to `client/.env.local`; set `VITE_API_URL=http://localhost:3001`.
+1. Copy `server/.env.example` to `server/.env` and set `ALLOWED_ORIGINS=http://localhost:5173`. Copy `client/.env.example` to `client/.env.local`; it uses `VITE_API_URL=http://localhost:5000/api/v1`.
 2. Build runner images: `docker compose build python node java c cpp go rust php ruby bash`.
 3. Install JS dependencies from the repository root: `npm install`.
 4. Start the API: `npm run dev:server` (the API needs access to the Docker socket and the images built in step 2).
 5. In another terminal, start Vite: `npm run dev:client`. Open <http://localhost:5173>.
-6. Check `curl http://localhost:3001/health` and `curl http://localhost:3001/api/v1/languages`.
+6. Check `curl http://localhost:5000/health` and `curl http://localhost:5000/api/v1/languages`.
 7. Run the configuration checks with `npm test`; run the Docker containment cases with `bash server/test/security-cases.sh` after installing `jq`.
 
 For convenience, `docker compose --profile images build` builds the API and runner images, then `docker compose up -d api` starts only the API service. Runner images are build-only services.
@@ -33,7 +33,7 @@ For convenience, `docker compose --profile images build` builds the API and runn
 - `GET /health` returns `{ "status": "ok" }`.
 - `GET /api/v1/languages` lists language identifiers and versions.
 - `POST /api/v1/execute` accepts `{"language":"c","code":"...","stdin":"..."}`. For Java, C and C++, an optional `files` list can add up to 8 safe basename files, for example `{"filename":"helpers.h","code":"..."}`. All source files combined are limited to 100 KB. Responses contain `stdout`, `stderr`, `exitCode`, `timeMs`, and `status` (`success`, `compile_error`, `runtime_error`, `timeout`, or `memory_limit`). JavaScript and Python are browser-only and return a 400 on this route.
-- `VITE_API_URL` is the API origin, with no trailing slash. Set it to the deployed API URL in Vercel project environment variables.
+- `VITE_API_URL` is the API base including `/api/v1`, with one slash between path segments and no trailing slash. Set it to the deployed API URL in Vercel project environment variables, for example `https://api.example.com/api/v1`.
 
 The API uses strict CORS allowlists, Helmet, JSON body limits, per-IP rate limiting, a bounded FIFO queue, structured Pino logs and graceful shutdown. Keep the backend behind TLS and a reverse proxy; do not expose the Docker socket over TCP.
 
@@ -68,8 +68,8 @@ This layout works on an Oracle Cloud VM, Hetzner VPS or DigitalOcean droplet wit
 2. Clone the repository on the VPS. Configure `server/.env`: use the exact Vercel frontend origin in `ALLOWED_ORIGINS`, set rate/queue values for the machine, and leave `DOCKER_SOCKET` at `/var/run/docker.sock`.
 3. Build images on the host: `docker compose build python node java c cpp go rust php ruby bash`.
 4. Install server dependencies/build it (`cd server && npm install && npm run build`). Run the API with Compose or a process manager. To use Compose alone, create a production compose override exposing API port only on loopback, set `restart: unless-stopped`, mount the Docker socket and preserve the prebuilt image tags. To use PM2, run `pm2 start dist/src/index.js --name devverse-api` from `server/` and configure PM2 startup; ensure its process can reach the Docker socket.
-5. Point an Nginx virtual host at `127.0.0.1:3001`, proxy `/` with HTTP/1.1 and forward `Host`, `X-Real-IP`, and `X-Forwarded-For`. Configure `trust proxy` only for the known reverse proxy hop if rate limiting should use client addresses.
-6. Install Certbot and obtain a free Let's Encrypt certificate (`certbot --nginx -d api.example.com`). Set `ALLOWED_ORIGINS` to the Vercel site origin and add `VITE_API_URL=https://api.example.com` to Vercel, then redeploy the client.
+5. Point an Nginx virtual host at `127.0.0.1:5000`, proxy `/` with HTTP/1.1 and forward `Host`, `X-Real-IP`, and `X-Forwarded-For`. Configure `trust proxy` only for the known reverse proxy hop if rate limiting should use client addresses.
+6. Install Certbot and obtain a free Let's Encrypt certificate (`certbot --nginx -d api.example.com`). Set `ALLOWED_ORIGINS` to the Vercel site origin and add `VITE_API_URL=https://api.example.com/api/v1` to Vercel, then redeploy the client.
 7. Verify health, CORS from the deployed frontend, normal input/output, and each case in `server/test/security-cases.sh`. Set up image updates, OS security updates, log rotation and monitoring.
 
 Do not put the Docker socket behind Nginx or expose it publicly. The frontend can be hosted on Vercel; the backend and all server-mode execution remain on your VPS.
