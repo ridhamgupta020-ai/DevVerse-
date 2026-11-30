@@ -1,0 +1,20 @@
+services:
+  api:
+    build: { context: ./server, dockerfile: Dockerfile }
+    env_file: ./server/.env
+    ports: ["3001:3001"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp:size=16m]
+    security_opt: [no-new-privileges:true]
+  python: { image: devverse/python:3.13, build: { context: ./server/runners/python }, profiles: [images] }
+  node: { image: devverse/node:22, build: { context: ./server/runners/node }, profiles: [images] }
+  java: { image: devverse/java:21, build: { context: ./server/runners/java }, profiles: [images] }
+  c: { image: devverse/c:14, build: { context: ./server/runners/c }, profiles: [images] }
+  cpp: { image: devverse/cpp:14, build: { context: ./server/runners/cpp }, profiles: [images] }
+  go: { image: devverse/go:1.23, build: { context: ./server/runners/go }, profiles: [images] }
+  rust: { image: devverse/rust:1.83, build: { context: ./server/runners/rust }, profiles: [images] }
+  php: { image: devverse/php:8.4, build: { context: ./server/runners/php }, profiles: [images] }
+  ruby: { image: devverse/ruby:3.4, build: { context: ./server/runners/ruby }, profiles: [images] }
+  bash: { image: devverse/bash:5.2, build: { context: ./server/runners/bash }, profiles: [images] }
