@@ -196,11 +196,71 @@ setResult(r);
         finally{
           apiAbort.current=null;  
         }
- },[busy,language,code,stdin,files]);useEffect(()=>{const fn=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();void run();}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn);},[run]);
- const setActiveCode=(value:string)=>{if(activeFile===mainFilename)setCode(value);else setFiles(prev=>prev.map(f=>f.filename===activeFile?{...f,code:value}:f));};
- const addFile=()=>{if(!['java','c','cpp'].includes(language)||files.length>=8)return;const ext=language==='java'?'.java':'.h';const name=prompt(`New ${language==='java'?'Java class':'header'} filename`,language==='java'?'Helper.java':'helpers.h');if(!name)return;if(!/^(?!\.{1,2}$)[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(name)||!name.endsWith(ext)||name===mainFilename||files.some(f=>f.filename===name)){setError(`Use a unique filename ending in ${ext}.`);return;}setFiles(prev=>[...prev,{filename:name,code:''}]);setActiveFile(name);};
- const copy=async()=>{await navigator.clipboard.writeText(displayCode);setCopied(true);setTimeout(()=>setCopied(false),1500);};const download=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([displayCode],{type:'text/plain'}));a.download=activeFile||mainFilename;a.click();URL.revokeObjectURL(a.href);};const share=async()=>{location.hash=btoa(unescape(encodeURIComponent(code)));await navigator.clipboard.writeText(location.href);};const reset=()=>{if(activeFile===mainFilename)setCode(starters[language]||'');else setFiles(prev=>prev.map(f=>f.filename===activeFile?{...f,code:''}:f));};
- return <div className={`app ${theme==='light'?'light':''}`}><header className="topbar"><div className="brand"><div className="brand-icon"><Code2 size={19}/></div><span>dev<span className="brand-accent">verse</span></span><span className="brand-tag">PLAYGROUND</span></div><div className="top-actions"><button className="icon-btn" title="Share code" onClick={()=>void share()}><Share2 size={16}/><span className="hide-mobile">Share</span></button><button className="icon-btn" title="Copy code" onClick={()=>void copy()}>{copied?<Check size={16}/>:<Copy size={16}/>}<span className="hide-mobile">{copied?'Copied':'Copy'}</span></button><button className="icon-btn" title="Download source" onClick={download}><Download size={16}/><span className="hide-mobile">Export</span></button><span className="top-divider"/><button className="icon-btn theme-btn" title="Toggle theme" onClick={()=>setTheme(theme==='vs-dark'?'light':'vs-dark')}>{theme==='vs-dark'?<Sun size={16}/>:<Moon size={16}/>}</button></div></header>
+ },
+ [busy,language,code,stdin,files]);
+ useEffect(()=>{
+  const fn=(e:KeyboardEvent)=>{
+    if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();
+      void run();
+    }};
+    window.addEventListener('keydown',fn);
+    return()=>window.removeEventListener('keydown',fn);
+  },[run]);
+
+ const setActiveCode=(value:string)=>{
+  if(activeFile===mainFilename)setCode(value);
+  else setFiles(prev=>prev.map(f=>f.filename===activeFile?{...f,code:value}:f));
+};
+ const addFile=()=>{if(!['java','c','cpp'].includes(language)||files.length>=8)return;
+  const ext=language==='java'?'.java':'.h';
+  const name=prompt(`New ${language==='java'?'Java class':'header'
+  } 
+  filename`,language==='java'?'Helper.java':'helpers.h');
+  if(!name)return;
+  if(!/^(?!\.{1,2}$)[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(name)||!name.endsWith(ext)||name===mainFilename||files.some(f=>f.filename===name)){setError(`Use a unique filename ending in ${ext}.`);
+  return;
+}setFiles(prev=>[...prev,{
+  filename:name,
+  code:''
+}]);
+setActiveFile(name);
+};
+ const copy=async()=>{await navigator.clipboard.writeText(displayCode);
+  setCopied(true);
+  setTimeout(()=>setCopied(false),1500)
+  ;};
+  const download=()=>{const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([displayCode],
+      {type:'text/plain'}
+    ));
+    a.download=activeFile||mainFilename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const share=async()=>{location.hash=btoa(unescape(encodeURIComponent(code)));
+    await navigator.clipboard.writeText(location.href);
+  };
+  const reset=()=>{
+    if(activeFile===mainFilename)setCode(starters[language]||'');
+    else setFiles(prev=>prev.map(f=>f.filename===activeFile?{...f,code:''}:f));
+  };
+ return <div className={
+  `app ${theme==='light'?'light':''}`}>
+    <header className="topbar">
+      <div className="brand">
+        <div className="brand-icon">
+          <Code2 size={19}/>
+          </div>
+          <span>dev<span className="brand-accent">verse</span>
+          </span>
+          <span className="brand-tag">PLAYGROUND</span>
+          </div>
+          <div className="top-actions">
+            <button className="icon-btn" title="Share code" onClick={()=>void share()}>
+              <Share2 size={16}/>
+              <span className="hide-mobile">Share</span>
+              </button>
+              <button className="icon-btn" title="Copy code" onClick={()=>void copy()}>{copied?<Check size={16}/>:<Copy size={16}/>}<span className="hide-mobile">{copied?'Copied':'Copy'}</span></button><button className="icon-btn" title="Download source" onClick={download}><Download size={16}/><span className="hide-mobile">Export</span></button><span className="top-divider"/><button className="icon-btn theme-btn" title="Toggle theme" onClick={()=>setTheme(theme==='vs-dark'?'light':'vs-dark')}>{theme==='vs-dark'?<Sun size={16}/>:<Moon size={16}/>}</button></div></header>
  <div className="toolbar"><div className="select-wrap"><Code2 size={15}/><select aria-label="Language" value={language} onChange={e=>setLanguage(e.target.value)}>{langs.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select><ChevronDown size={14}/></div><span className="version-pill">{current.version}</span><span className="toolbar-sep"/><button className="font-control" onClick={()=>setFontSize(s=>Math.max(11,s-1))}>A−</button><span className="font-size">{fontSize}px</span><button className="font-control" onClick={()=>setFontSize(s=>Math.min(22,s+1))}>A+</button><div className="toolbar-spacer"/><span className="save-state"><span className="save-dot"/>Saved locally</span><button className="reset-btn" onClick={reset}><RotateCcw size={14}/>Reset</button></div>
  <main className="workspace"><section className={`editor-panel ${mobilePane==='console'?'mobile-hidden':''}`}><div className="panel-heading"><div className="file-tabs"><button className={`file-tab ${activeFile===mainFilename?'active-file':''}`} onClick={()=>setActiveFile(mainFilename)}><span className="file-dot"/>{mainFilename}</button>{files.map(f=><button key={f.filename} className={`file-tab ${activeFile===f.filename?'active-file':''}`} onClick={()=>setActiveFile(f.filename)}><span className="file-dot extra-dot"/>{f.filename}<span onClick={e=>{e.stopPropagation();setFiles(prev=>prev.filter(x=>x.filename!==f.filename));setActiveFile(mainFilename);}} className="tab-close">×</span></button>)}{['java','c','cpp'].includes(language)&&<button className="add-file" title="Add source file" onClick={addFile}>+</button>}</div><div className="panel-tools"><span>UTF-8</span><span>Spaces: 2</span></div></div><div className="editor-wrap"><Editor key={`${language}-${activeFile}`} height="100%" language={activeFile.endsWith('.h')?(language==='c'?'c':'cpp'):current.monaco} value={displayCode} onChange={v=>setActiveCode(v||'')} onMount={editor=>{editorRef.current=editor}} theme={theme} options={{fontSize,fontFamily:'JetBrains Mono, monospace',minimap:{enabled:false},scrollBeyondLastLine:false,automaticLayout:true,padding:{top:20,bottom:20},lineNumbers:'on',renderLineHighlight:'all',wordWrap:'on',tabSize:2,overviewRulerBorder:false,hideCursorInOverviewRuler:true,contextmenu:true}}/></div><div className="editor-footer"><span>Ln {editorRef.current?.getPosition()?.lineNumber||1}, Col {editorRef.current?.getPosition()?.column||1}</span><span>DevVerse Editor</span></div></section>
  <div className="mobile-switch"><button className={mobilePane==='editor'?'active':''} onClick={()=>setMobilePane('editor')}><Code2 size={14}/>Editor</button><button className={mobilePane==='console'?'active':''} onClick={()=>setMobilePane('console')}><Terminal size={14}/>Console</button></div>
