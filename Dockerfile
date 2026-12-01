@@ -1,5 +1,3 @@
-FROM node:22-bookworm-slim AS node-runtime
-
 FROM node:22-bookworm-slim AS build
 WORKDIR /repo
 COPY package.json package-lock.json ./
@@ -11,15 +9,17 @@ COPY server/src ./server/src
 COPY server/tsconfig.json ./server/tsconfig.json
 RUN npm run build
 
+FROM node:22-bookworm-slim AS prod-deps
+WORKDIR /app/server
+COPY server/package.json server/package-lock.json ./
+RUN npm ci --omit=dev
+
 FROM python:3.13-slim-bookworm AS runtime
 ENV NODE_ENV=production PORT=5000 DEVVERSE_TEMP_DIR=/var/lib/devverse-work
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc g++ default-jdk golang-go rustc cargo php-cli ruby-full sudo util-linux procps passwd \
     ca-certificates && rm -rf /var/lib/apt/lists/*
-COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-runtime /usr/local/bin/npm /usr/local/bin/npm
-COPY --from=node-runtime /usr/local/bin/npx /usr/local/bin/npx
-COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 COPY --from=build /repo/node_modules/typescript /usr/local/lib/node_modules/typescript
 RUN ln -sf ../lib/node_modules/typescript/bin/tsc /usr/local/bin/tsc \
     && tsc --version
@@ -31,8 +31,8 @@ RUN groupadd --gid 1001 runner \
     && chmod 0440 /etc/sudoers.d/devverse-runner \
     && visudo -cf /etc/sudoers.d/devverse-runner
 WORKDIR /app/server
-COPY server/package.json server/package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+COPY server/package.json ./
+COPY --from=prod-deps /app/server/node_modules ./node_modules
 COPY --from=build /repo/server/dist ./dist
 COPY --from=build /repo/client/dist /app/client/dist
 USER app
