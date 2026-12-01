@@ -13,5 +13,8 @@ export default defineConfig({
     viteStaticCopy({ targets: [{ src: `${pyodideDir}/*`, dest: 'pyodide' }] }),
   ],
   worker: { format: 'es' },
-  server: { port: 5173 },
+  server: {
+    port: 5173,
+    proxy: { '/api': 'http://localhost:5000' },
+  },
 });

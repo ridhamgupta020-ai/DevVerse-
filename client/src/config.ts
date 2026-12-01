@@ -12,7 +12,4 @@ function normalizeApiBase(raw: string | undefined): string {
   }
 }
 
-export const API_BASE_URL = normalizeApiBase(import.meta.env.VITE_API_URL);
-export const API_CONFIG_ERROR = API_BASE_URL
-  ? ''
-  : 'The execution service is not configured. Set VITE_API_URL to your API base, for example https://api.example.com/api/v1, then rebuild the client.';
+export const API_BASE_URL = normalizeApiBase(import.meta.env.VITE_API_URL) || '/api/v1';

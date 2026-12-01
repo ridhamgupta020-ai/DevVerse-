@@ -1,5 +1,9 @@
 import Docker from 'dockerode';
 import { Readable } from 'node:stream';
+import { spawn } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile, chmod } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { LanguageConfig } from './languages.js';
 
 const docker = new Docker({ 
@@ -86,7 +90,7 @@ async function exec(container:Docker.Container, cmd:string[], stdin:string, time
     ...text,
     timeout:timedOut};
 }
-export async function execute(cfg:LanguageConfig, code:string, stdin:string, signal?:AbortSignal, extraFiles:Array<{filename:string;code:string}> = []):Promise<Result> {
+async function executeDocker(cfg:LanguageConfig, code:string, stdin:string, signal?:AbortSignal, extraFiles:Array<{filename:string;code:string}> = []):Promise<Result> {
   const started=Date.now();
   const container=await docker.createContainer({
     Image:cfg.image,Cmd:['sleep','3600'],
@@ -155,4 +159,88 @@ export async function execute(cfg:LanguageConfig, code:string, stdin:string, sig
     await container.kill().catch(()=>undefined);
     await container.remove({force:true}).catch(()=>undefined);
   }
+}
+
+type LocalCommandResult = {code:number|null; signal:NodeJS.Signals|null; stdout:string; stderr:string; timedOut:boolean; aborted:boolean};
+
+function runLocalCommand(command:string[], cwd:string, stdin:string, timeoutMs:number, runDir:string, signal?:AbortSignal):Promise<LocalCommandResult> {
+  const usesLargeVirtualMappings=['node','tsc','java','javac'].includes(command[0]);
+  const addressLimit=usesLargeVirtualMappings?8*1024*1024*1024:256*1024*1024;
+  const environment = [
+    'PATH=/usr/local/bin:/usr/bin:/bin',
+    `HOME=${join(runDir,'home')}`,
+    `TMPDIR=${join(runDir,'tmp')}`,
+    `GOCACHE=${join(runDir,'gocache')}`,
+    `GOPATH=${join(runDir,'gopath')}`,
+    `CARGO_HOME=${join(runDir,'cargo')}`,
+    'LANG=C.UTF-8',
+    ...(command[0]==='node'||command[0]==='tsc'?['NODE_OPTIONS=--max-old-space-size=128 --max-semi-space-size=4 --jitless']:[]),
+    ...(command[0]==='java'||command[0]==='javac'?['JAVA_TOOL_OPTIONS=-Xmx128m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m']:[]),
+  ];
+  const args = [
+    '-n','-u','runner','--','/usr/bin/prlimit',
+    '--cpu=10:10',`--as=${addressLimit}:${addressLimit}`,'--fsize=10485760:10485760',
+    '--nproc=64:64','--nofile=64:64','--','/usr/bin/env','-i',...environment,
+    ...command,
+  ];
+
+  return new Promise((resolvePromise,reject)=>{
+    let stdout=Buffer.alloc(0),stderr=Buffer.alloc(0),timedOut=false,aborted=false,settled=false;
+    const child=spawn('/usr/bin/sudo',args,{cwd,detached:true,stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin'}});
+    const killGroup=(signalName:'TERM'|'KILL')=>{if(child.pid)spawn('/usr/bin/sudo',['-n','-u','runner','--','/usr/bin/pkill',`-${signalName}`,'-g',String(child.pid)],{stdio:'ignore',env:{PATH:'/usr/bin:/bin'}});};
+    const timer=setTimeout(()=>{timedOut=true;killGroup('TERM');setTimeout(()=>killGroup('KILL'),200).unref();},timeoutMs);
+    const onAbort=()=>{aborted=true;killGroup('TERM');setTimeout(()=>killGroup('KILL'),200).unref();};
+    signal?.addEventListener('abort',onAbort,{once:true});
+    if(signal?.aborted)onAbort();
+    const capture=(which:'stdout'|'stderr')=>(chunk:Buffer)=>{
+      const current=which==='stdout'?stdout:stderr;
+      const room=Math.max(0,OUTPUT_PAYLOAD_LIMIT-stdout.length-stderr.length);
+      const kept=Buffer.concat([current,chunk.subarray(0,room)]);
+      if(which==='stdout')stdout=kept;else stderr=kept;
+    };
+    child.stdout.on('data',capture('stdout'));
+    child.stderr.on('data',capture('stderr'));
+    child.on('error',error=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',onAbort);reject(error);});
+    child.on('close',(code,exitSignal)=>{
+      if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',onAbort);
+      const clipped=stdout.length+stderr.length>=OUTPUT_PAYLOAD_LIMIT;
+      resolvePromise({code,signal:exitSignal,stdout:stdout.toString('utf8'),stderr:stderr.toString('utf8')+(clipped?TRUNCATION_MARKER:''),timedOut,aborted});
+    });
+    child.stdin.end(stdin);
+  });
+}
+
+async function executeLocal(cfg:LanguageConfig, code:string, stdin:string, signal?:AbortSignal, extraFiles:Array<{filename:string;code:string}> = []):Promise<Result> {
+  const started=Date.now();
+  const tempRoot=process.env.DEVVERSE_TEMP_DIR||tmpdir();
+  const runDir=await mkdtemp(join(tempRoot,'devverse-run-'));
+  const workspace=join(runDir,'workspace'),buildDir=join(runDir,'build');
+  try {
+    await chmod(runDir,0o2770);
+    await Promise.all([workspace,buildDir,join(runDir,'tmp'),join(runDir,'home'),join(runDir,'gocache'),join(runDir,'gopath'),join(runDir,'cargo')].map(path=>mkdir(path,{mode:0o2770,recursive:true})));
+    await writeFile(join(workspace,cfg.filename),code,{mode:0o660});
+    await Promise.all(extraFiles.map(file=>writeFile(join(workspace,file.filename),file.code,{mode:0o660})));
+    const expand=(args:string[]|undefined)=>args?.map(arg=>arg.replaceAll('/workspace',workspace).replaceAll('/tmp/build',buildDir));
+
+    if(cfg.compile){
+      const compiled=await runLocalCommand(expand(cfg.compile)!,runDir,'',10_000,runDir,signal);
+      if(compiled.timedOut)return {stdout:compiled.stdout,stderr:compiled.stderr,exitCode:compiled.code,timeMs:Date.now()-started,status:'timeout'};
+      if(compiled.aborted)return {stdout:compiled.stdout,stderr:compiled.stderr,exitCode:compiled.code,timeMs:Date.now()-started,status:'runtime_error'};
+      if(compiled.code!==0)return {stdout:compiled.stdout,stderr:compiled.stderr,exitCode:compiled.code,timeMs:Date.now()-started,status:compiled.signal==='SIGKILL'||compiled.signal==='SIGSEGV'||/out of memory|cannot allocate memory|java heap space/i.test(compiled.stderr)?'memory_limit':'compile_error'};
+    }
+
+    const ran=await runLocalCommand(expand(cfg.run)!,runDir,stdin,5_000,runDir,signal);
+    return {
+      stdout:ran.stdout,stderr:ran.stderr,exitCode:ran.code,timeMs:Date.now()-started,
+      status:ran.timedOut?'timeout':ran.aborted?'runtime_error':ran.signal==='SIGKILL'||ran.signal==='SIGSEGV'||/out of memory|cannot allocate memory|java heap space/i.test(ran.stderr)?'memory_limit':ran.code===0?'success':'runtime_error',
+    };
+  } finally {
+    await rm(resolve(runDir),{recursive:true,force:true});
+  }
+}
+
+export async function execute(cfg:LanguageConfig, code:string, stdin:string, signal?:AbortSignal, extraFiles:Array<{filename:string;code:string}> = []):Promise<Result> {
+  return process.env.EXEC_MODE==='local'
+    ? executeLocal(cfg,code,stdin,signal,extraFiles)
+    : executeDocker(cfg,code,stdin,signal,extraFiles);
 }

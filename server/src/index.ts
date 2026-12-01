@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import { timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -22,8 +25,8 @@ app.use(helmet());
 app.use(cors({origin(origin,cb){if(!origin||origins.includes(origin))return cb(null,true);
   cb(new Error('Origin not allowed'));},
   methods:['GET','POST'],
-  allowedHeaders:['Content-Type']}));
-  app.use(express.json({limit:'170kb'})); 
+  allowedHeaders:['Content-Type','X-API-Key']}));
+  app.use(express.json({limit:'200kb'})); 
   app.use(pinoHttp({logger:log}));
 app.use('/api/',rateLimit({windowMs:Number(process.env.RATE_LIMIT_WINDOW_MS)||60_000,limit:Number(process.env.RATE_LIMIT_MAX)||20,standardHeaders:true,legacyHeaders:false}));
 app.get('/health',(_req,res)=>res.json({status:'ok'}));
@@ -62,6 +65,12 @@ function slot():Promise<()=>void>{
    })
  ;}
 app.post('/api/v1/execute',async(req,res)=>{
+  const expectedKey=process.env.ACCESS_KEY;
+  if(expectedKey){
+    const supplied=Buffer.from(req.header('x-api-key')||'');
+    const expected=Buffer.from(expectedKey);
+    if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return res.status(401).json({error:'An access key is required.'});
+  }
   const parsed=schema.safeParse(req.body);
   if(!parsed.success)return res.status(400).json({
     error:'Invalid request. Provide language, code (up to 100 KB), and optional stdin.'
@@ -89,6 +98,15 @@ app.post('/api/v1/execute',async(req,res)=>{
   if(!res.headersSent)res.status(error instanceof Error&&error.message.startsWith('Execution queue')?429:503).json({error:'Execution could not start. Check runner images and Docker availability.'});}
   finally{release?.();}
 });
+app.use('/api',(req,res)=>res.status(404).json({error:`Unknown API route: ${req.method} ${req.path}`}));
+const clientDist=join(__dirname,'../../client/dist');
+if(existsSync(clientDist)){
+  app.use(express.static(clientDist,{index:false}));
+  app.get('*',(req,res,next)=>{
+    if(req.path.startsWith('/api/'))return next();
+    res.sendFile(join(clientDist,'index.html'),error=>{if(error)next(error);});
+  });
+}
 app.use((err:unknown,_req:express.Request,res:express.Response,
   _next:express.NextFunction)=>{log.warn({err},'request rejected');
   const status=err&&typeof err==='object'&&'status'in err?Number((err as {status:number}).status):403;

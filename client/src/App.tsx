@@ -4,7 +4,7 @@ import{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import Editor from'@monaco-editor/react';
 import{Play,Square,Copy,Download,RotateCcw,Share2,Sun,Moon,Terminal,ChevronDown,Code2,LoaderCircle,Check,ExternalLink}from'lucide-react';
 import{starters}from'./starters';
-import{API_BASE_URL,API_CONFIG_ERROR}from'./config';
+import{API_BASE_URL}from'./config';
 
 
 type Lang={
@@ -79,13 +79,11 @@ export default function App(){
     [copied,setCopied]=useState(false),
     [mobilePane,setMobilePane]=useState<'editor'|'console'>('editor');
 
-    const worker=useRef<Worker|null>(null),
-    apiAbort=useRef<AbortController|null>(null),
-    requestId=useRef(0),
+    const apiAbort=useRef<AbortController|null>(null),
     timeoutRef=useRef<ReturnType<typeof setTimeout>|null>(null),
     editorRef=useRef<any>(null);
 
- useEffect(()=>{if(!API_BASE_URL){setLangs(fallback);return;}fetch(`${API_BASE_URL}/languages`).then(r=>r.ok?r.json():Promise.reject()).then((l:Lang[])=>setLangs([...localLangs,...l.filter(x=>!localLangs.some(b=>b.id===x.id))])).catch(()=>setLangs(fallback));},[]);
+ useEffect(()=>{fetch(`${API_BASE_URL}/languages`).then(r=>r.ok?r.json():Promise.reject()).then((l:Lang[])=>setLangs(l)).catch(()=>setLangs(fallback));},[]);
  const hashApplied=useRef(false);
  useEffect(()=>{const saved=localStorage.getItem(`devverse-code-${language}`);
  let decoded='';
@@ -99,7 +97,7 @@ export default function App(){
     }
   catch{setFiles([]);
   }const ext=fallback.find(l=>l.id===language)?.extension||'txt';
-  setActiveFile(`main.${ext}`);setResult(null);setError(API_BASE_URL?'':API_CONFIG_ERROR);
+  setActiveFile(`main.${ext}`);setResult(null);setError('');
 },
 [language]);
  useEffect(()=>{localStorage.setItem(`devverse-code-${language}`,code);
@@ -115,10 +113,7 @@ useEffect(()=>{localStorage.setItem(`devverse-files-${language}`,
 setResult(r);
  setBusy(false);if(timeoutRef.current)clearTimeout(timeoutRef.current);
 };
- const stop=useCallback(()=>{if(worker.current){worker.current.terminate();
- worker.current=null;
- }
- apiAbort.current?.abort();
+ const stop=useCallback(()=>{apiAbort.current?.abort();
  apiAbort.current=null;
  if(timeoutRef.current)clearTimeout(timeoutRef.current);setBusy(false);
  finish({
@@ -129,39 +124,36 @@ setResult(r);
   status:'timeout'
  });
 },[]);
- const runInBrowser=(runtimeLanguage:'javascript'|'python')=>{
-   const begin=performance.now();
-   const w=new Worker(new URL('./browser.worker.ts',import.meta.url),{type:'module'});
-   worker.current=w;
-   const id=++requestId.current;
-   w.onmessage=e=>{if(e.data.id!==id)return;finish({...e.data,timeMs:Math.round(performance.now()-begin)});w.terminate();worker.current=null;};
-   w.onerror=e=>{finish({stdout:'',stderr:e.message,exitCode:1,timeMs:Math.round(performance.now()-begin),status:'runtime_error'});w.terminate();worker.current=null;};
-   w.postMessage({id,language:runtimeLanguage,code,stdin});
-   timeoutRef.current=setTimeout(()=>{w.terminate();worker.current=null;finish({stdout:'',stderr:'Execution timed out after 5 seconds.',exitCode:null,timeMs:5000,status:'timeout'});},5000);
- };
  const run=useCallback(async()=>{
   if(busy)return;setBusy(true);
   setError('');
   setResult(null);
   setMobilePane('console');
   const begin=performance.now();
-  if(language==='javascript'||language==='python'){runInBrowser(language);return;}
-  if(!API_BASE_URL){setError(API_CONFIG_ERROR);finish({stdout:'',stderr:API_CONFIG_ERROR,exitCode:null,timeMs:0,status:'runtime_error'});return;}
    const controller=new AbortController();apiAbort.current=controller;
    let requestTimedOut=false;
    timeoutRef.current=setTimeout(()=>{requestTimedOut=true;controller.abort();},15_000);
    try{
-    const response=await fetch(`${API_BASE_URL}/execute`,
-      {
+    const requestUrl=`${API_BASE_URL}/execute`;
+    const payload=JSON.stringify({language,code,stdin,files});
+    const request=(key?:string)=>fetch(requestUrl,{
         method:'POST',
         headers:{
-          'Content-Type':'application/json'
+          'Content-Type':'application/json',
+          ...(key?{'X-API-Key':key}:{})
         },
-        body:JSON.stringify({
-          language,code,stdin,files
-        }),
+        body:payload,
         signal:controller.signal
       });
+    let accessKey=sessionStorage.getItem('devverse-access-key')||undefined;
+    let response=await request(accessKey);
+    if(response.status===401){
+      accessKey=window.prompt('This server requires an access key.')||'';
+      if(accessKey)sessionStorage.setItem('devverse-access-key',accessKey);
+      if(!accessKey)throw Error('An access key is required.');
+      response=await request(accessKey);
+      if(response.status===401)sessionStorage.removeItem('devverse-access-key');
+    }
       if(!response.ok){
         const body=await response.json().catch(()=>({}));
         throw Error(body.error||`The execution API returned HTTP ${response.status}${response.statusText?` (${response.statusText})`:''}.`);
@@ -169,9 +161,8 @@ setResult(r);
       const r=await response.json();
       finish(r);}catch(e){if(e instanceof DOMException&&e.name==='AbortError'&&!requestTimedOut)return;
         if(requestTimedOut){const message='The execution request timed out after 15 seconds. Try again or check the execution server.';setError(message);finish({stdout:'',stderr:message,exitCode:null,timeMs:15_000,status:'timeout'});return;}
-        if(language==='javascript'){setError('The execution server is unreachable. Running JavaScript in the browser instead.');runInBrowser('javascript');return;}
         const message=e instanceof TypeError
-          ?`Could not reach ${API_BASE_URL}. Check the API URL, that the server is running, and that its CORS allowlist includes https://dev-verse-opal.vercel.app.`
+          ?'Server is not responding. Check your connection and retry.'
           :`Execution service error: ${e instanceof Error?e.message:'Unknown network error'}`;
         setError(message);
         finish({
@@ -270,7 +261,7 @@ setActiveFile(name);
  <main className="workspace"><section className={`editor-panel ${mobilePane==='console'?'mobile-hidden':''}`}><div className="panel-heading"><div className="file-tabs"><button className={`file-tab ${activeFile===mainFilename?'active-file':''}`} onClick={()=>setActiveFile(mainFilename)}><span className="file-dot"/>{mainFilename}</button>{files.map(f=><button key={f.filename} className={`file-tab ${activeFile===f.filename?'active-file':''}`} onClick={()=>setActiveFile(f.filename)}><span className="file-dot extra-dot"/>{f.filename}<span onClick={e=>{e.stopPropagation();setFiles(prev=>prev.filter(x=>x.filename!==f.filename));setActiveFile(mainFilename);}} className="tab-close">×</span></button>)}{['java','c','cpp'].includes(language)&&<button className="add-file" title="Add source file" onClick={addFile}>+</button>}</div><div className="panel-tools"><span>UTF-8</span><span>Spaces: 2</span></div></div><div className="editor-wrap"><Editor key={`${language}-${activeFile}`} height="100%" language={activeFile.endsWith('.h')?(language==='c'?'c':'cpp'):current.monaco} value={displayCode} onChange={v=>setActiveCode(v||'')} onMount={editor=>{editorRef.current=editor}} theme={theme} options={{fontSize,fontFamily:'JetBrains Mono, monospace',minimap:{enabled:false},scrollBeyondLastLine:false,automaticLayout:true,padding:{top:20,bottom:20},lineNumbers:'on',renderLineHighlight:'all',wordWrap:'on',tabSize:2,overviewRulerBorder:false,hideCursorInOverviewRuler:true,contextmenu:true}}/></div><div className="editor-footer"><span>Ln {editorRef.current?.getPosition()?.lineNumber||1}, Col {editorRef.current?.getPosition()?.column||1}</span><span>DevVerse Editor</span></div></section>
  <div className="mobile-switch"><button className={mobilePane==='editor'?'active':''} onClick={()=>setMobilePane('editor')}><Code2 size={14}/>Editor</button><button className={mobilePane==='console'?'active':''} onClick={()=>setMobilePane('console')}><Terminal size={14}/>Console</button></div>
  <section className={`console-panel ${mobilePane==='editor'?'mobile-hidden':''}`}><div className="console-top"><div className="console-tabs"><button className={tab==='output'?'selected':''} onClick={()=>setTab('output')}>Output</button><button className={tab==='errors'?'selected':''} onClick={()=>setTab('errors')}>Errors{result?.stderr&&<span className="error-count">1</span>}</button><button className={tab==='stdin'?'selected':''} onClick={()=>setTab('stdin')}>Input</button></div><div className="console-tools">{result&&<><span className={`status-badge ${result.status}`}>{result.status.replace('_',' ')}</span><span className="runtime">{result.timeMs} ms</span></>}</div></div>
- {tab==='stdin'?<div className="stdin-area"><div className="stdin-label">Standard input <span>Provide input for your program</span></div><textarea value={stdin} onChange={e=>setStdin(e.target.value)} placeholder="Type input here..." /></div>:<div className="output-area">{error&&<div className="backend-error"><span className="error-mark">!</span><div><strong>{!API_BASE_URL?'Execution service is not configured':'Execution service unavailable'}</strong><p>{error}</p><button onClick={()=>void run()}>Retry connection <ExternalLink size={12}/></button></div></div>}{!error&&!result&&!busy&&<div className="empty-output"><div className="empty-icon"><Terminal size={20}/></div><strong>Ready when you are</strong><span>Run your code to see the output here</span><kbd>Ctrl <b>+</b> Enter</kbd></div>}{busy&&<div className="running"><LoaderCircle size={18}/><span>Running your code…</span></div>}{result&&!error&&<pre className="result-text">{tab==='output'?result.stdout||(!result.stderr?'Program finished with no output.':''):result.stderr||'No errors to display.'}</pre>}</div>}
- <div className="console-footer"><span><span className="connection-dot"/>{language==='javascript'||language==='python'?'Browser runtime':'Server runtime'}</span>{result&&<span>Exit code: {result.exitCode??'—'}</span>}</div></section></main>
+ {tab==='stdin'?<div className="stdin-area"><div className="stdin-label">Standard input <span>Provide input for your program</span></div><textarea value={stdin} onChange={e=>setStdin(e.target.value)} placeholder="Type input here..." /></div>:<div className="output-area">{error&&<div className="backend-error"><span className="error-mark">!</span><div><strong>{error.startsWith('Server is not responding')?'Server is not responding':'Execution service error'}</strong><p>{error}</p><button onClick={()=>void run()}>Retry <ExternalLink size={12}/></button></div></div>}{!error&&!result&&!busy&&<div className="empty-output"><div className="empty-icon"><Terminal size={20}/></div><strong>Ready when you are</strong><span>Run your code to see the output here</span><kbd>Ctrl <b>+</b> Enter</kbd></div>}{busy&&<div className="running"><LoaderCircle size={18}/><span>Running your code…</span></div>}{result&&!error&&<pre className="result-text">{tab==='output'?result.stdout||(!result.stderr?'Program finished with no output.':''):result.stderr||'No errors to display.'}</pre>}</div>}
+ <div className="console-footer"><span><span className="connection-dot"/>Server runtime</span>{result&&<span>Exit code: {result.exitCode??'—'}</span>}</div></section></main>
  <footer className="bottom-bar"><div className="bottom-left"><span className="online-dot"/>All systems operational<span className="bottom-divider"/><span>11 languages</span></div><div className="bottom-right"><span>Built for curious minds</span><span className="bottom-divider"/><span className="brand-mini">DevVerse <span>✳</span></span></div><div className="run-buttons">{busy&&<button className="stop-btn" onClick={stop}><Square size={13} fill="currentColor"/>Stop</button>}<button className="run-btn" onClick={()=>void run()} disabled={busy}><Play size={14} fill="currentColor"/>{busy?'Running':'Run'}<kbd>⌘ ↵</kbd></button></div></footer></div>
 }
