@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: devverse
+    runtime: docker
+    rootDir: .
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: EXEC_MODE
+        value: local
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: ACCESS_KEY
+        sync: false
