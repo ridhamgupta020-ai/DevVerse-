@@ -20,7 +20,9 @@ COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/bin/npm /usr/local/bin/npm
 COPY --from=node-runtime /usr/local/bin/npx /usr/local/bin/npx
 COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
-RUN npm install --global typescript@5.7.2
+COPY --from=build /repo/node_modules/typescript /usr/local/lib/node_modules/typescript
+RUN ln -sf ../lib/node_modules/typescript/bin/tsc /usr/local/bin/tsc \
+    && tsc --version
 RUN groupadd --gid 1001 runner \
     && useradd --uid 1001 --gid runner --home-dir /home/runner --create-home --shell /usr/sbin/nologin runner \
     && useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
