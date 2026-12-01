@@ -1,3 +1,5 @@
+/** @jsxRuntime classic */
+import * as React from 'react';
 import{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import Editor from'@monaco-editor/react';
 import{Play,Square,Copy,Download,RotateCcw,Share2,Sun,Moon,Terminal,ChevronDown,Code2,LoaderCircle,Check,ExternalLink}from'lucide-react';
@@ -20,6 +22,14 @@ type Result={
   status:string
 };
 
+
+declare global {
+  namespace JSX {
+    interface IntrinsicElements {
+      [elementName: string]: any;
+    }
+  }
+}
 
 const localLangs:Lang[]=[{
   id:'python',
