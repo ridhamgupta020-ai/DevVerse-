@@ -6,6 +6,8 @@ const docker = new Docker({
   socketPath: process.env.DOCKER_SOCKET || '/var/run/docker.sock' 
 });
 const LIMIT = 64 * 1024;
+const TRUNCATION_MARKER = '\n… output truncated at 64 KB …';
+const OUTPUT_PAYLOAD_LIMIT = LIMIT - Buffer.byteLength(TRUNCATION_MARKER);
 type Status = 'success'|'compile_error'|'runtime_error'|'timeout'|'memory_limit';
 type Result = { stdout:string; 
   stderr:string; 
@@ -39,16 +41,16 @@ async function output(stream:NodeJS.ReadableStream):Promise<{
   stdout:string;
   stderr:string;
 }> {
-  return new Promise((resolve,reject)=>{ let out=Buffer.alloc(0),err=Buffer.alloc(0),outTruncated=false,errTruncated=false;
-    const sink=(which:'out'|'err')=>({write:(chunk:Buffer)=>{const prev=which==='out'?out:err,remaining=LIMIT-32-prev.length;
-      if(chunk.length>remaining){if(which==='out')outTruncated=true;else errTruncated=true;
-      }
-    const next=Buffer.concat([prev,chunk.subarray(0,Math.max(0,remaining))]);
+  return new Promise((resolve,reject)=>{ let out=Buffer.alloc(0),err=Buffer.alloc(0),truncated=false;
+    const sink=(which:'out'|'err')=>({write:(chunk:Buffer)=>{const prev=which==='out'?out:err;
+      const sharedRemaining=OUTPUT_PAYLOAD_LIMIT-out.length-err.length;
+      if(chunk.length>sharedRemaining)truncated=true;
+      const next=Buffer.concat([prev,chunk.subarray(0,Math.max(0,sharedRemaining))]);
     if(which==='out')out=next;else err=next;}
   });
     docker.modem.demuxStream(stream as NodeJS.ReadableStream,sink('out') as NodeJS.WritableStream,sink('err') as NodeJS.WritableStream);
-    stream.on('end',()=>resolve({stdout:out.toString('utf8')+(outTruncated?'\n… truncated …':''),
-    stderr:err.toString('utf8')+(errTruncated?'\n… truncated …':'')}));stream.on('error',reject);
+    stream.on('end',()=>resolve({stdout:out.toString('utf8'),
+    stderr:err.toString('utf8')+(truncated?TRUNCATION_MARKER:'')}));stream.on('error',reject);
   });
 }
 async function exec(container:Docker.Container, cmd:string[], stdin:string, timeoutMs:number) {
@@ -101,7 +103,7 @@ export async function execute(cfg:LanguageConfig, code:string, stdin:string, sig
       PidsLimit:64,
       CapDrop:['ALL'],
       SecurityOpt:['no-new-privileges:true'],
-      Tmpfs:{'/tmp':'rw,nosuid,size=16m,mode=1777'},
+      Tmpfs:{'/tmp':'rw,nosuid,nodev,size=16m,mode=1777','/workspace':'rw,nosuid,nodev,size=16m,mode=1777'},
       AutoRemove:false},
       Labels:{'devverse.managed':'true'}
     });

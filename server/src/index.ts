@@ -10,7 +10,7 @@ import { languages } from './languages.js';
 import { execute } from './runner.js';
 
 const log=pino({level:process.env.LOG_LEVEL||'info'}); const app=express();
-const origins=(process.env.ALLOWED_ORIGINS||'http://localhost:5173').split(',').map(s=>s.trim()).filter(Boolean);
+const origins=(process.env.ALLOWED_ORIGINS||'https://dev-verse-opal.vercel.app,http://localhost:5173').split(',').map(s=>s.trim()).filter(Boolean);
 
 //app.use(express.json({limit:'170kb'}));
 app.disable('x-powered-by'); 
@@ -27,6 +27,7 @@ app.use(cors({origin(origin,cb){if(!origin||origins.includes(origin))return cb(n
   app.use(pinoHttp({logger:log}));
 app.use('/api/',rateLimit({windowMs:Number(process.env.RATE_LIMIT_WINDOW_MS)||60_000,limit:Number(process.env.RATE_LIMIT_MAX)||20,standardHeaders:true,legacyHeaders:false}));
 app.get('/health',(_req,res)=>res.json({status:'ok'}));
+app.get('/api/v1/health',(_req,res)=>res.json({status:'ok'}));
 app.get('/api/v1/languages',(_req,res)=>res.json(Object.values(languages).map(({id,name,version,monaco,extension})=>({id,name,version,monaco,extension}))));
 
 
@@ -68,7 +69,7 @@ app.post('/api/v1/execute',async(req,res)=>{
 
   const sourceBytes=Buffer.byteLength(parsed.data.code,'utf8')+parsed.data.files.reduce((n,f)=>n+Buffer.byteLength(f.code,'utf8'),0);
   if(sourceBytes>100*1024||Buffer.byteLength(parsed.data.stdin,'utf8')>64*1024)return res.status(413).json({error:'All source files are limited to 100 KB combined and stdin to 64 KB.'});
-  const cfg=languages[parsed.data.language];if(!cfg||cfg.id==='javascript'||cfg.id==='python')return res.status(400).json({error:'This language runs in the browser.'});
+  const cfg=languages[parsed.data.language];if(!cfg)return res.status(400).json({error:'Unsupported language.'});
   if(parsed.data.files.some(f=>f.filename===cfg.filename)||new Set(parsed.data.files.map(f=>f.filename)).size!==parsed.data.files.length)return res.status(400).json({error:'Extra source filenames must be unique and different from the main file.'});
   if(parsed.data.files.length&& !['java','c','cpp'].includes(cfg.id))return res.status(400).json({error:'Multiple files are currently supported for Java, C and C++.'});
   let release:(()=>void)|undefined;
