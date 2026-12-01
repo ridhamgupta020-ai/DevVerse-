@@ -1,48 +1,51 @@
-# Deployed API smoke and containment checks
+# Single-origin API smoke tests
 
-Set the deployed API base URL (without a trailing slash):
-
-```sh
-export API_BASE="https://api.YOUR_DOMAIN/api/v1"
-```
-
-Health should return HTTP 200 and `{"status":"ok"}`:
+Set the URL of the unified app (not `/api/v1`):
 
 ```sh
-curl -i "$API_BASE/health"
+export BASE_URL="https://your-app.example.com"
 ```
 
-Run hello world examples:
+Health response should be HTTP 200 and `{"status":"ok"}`:
 
 ```sh
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"python","code":"print(\"Hello from Python\")"}'
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"javascript","code":"console.log(\"Hello from JavaScript\")"}'
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"java","code":"class Main { public static void main(String[] args) { System.out.println(\"Hello from Java\"); } }"}'
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"c","code":"#include <stdio.h>\u000aint main(void){puts(\"Hello from C\");return 0;}"}'
+curl -i "$BASE_URL/api/v1/health"
 ```
 
-Each response should report `"status":"success"` and the corresponding greeting in `stdout`.
-
-Containment checks (these intentionally exercise resource limits; run them one at a time on your own VPS):
+If `ACCESS_KEY` is set, add `-H "X-API-Key: $ACCESS_KEY"` to execute requests. Test normal runs:
 
 ```sh
-# Compile error -> status compile_error
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"c","code":"not valid C"}'
-
-# Infinite loop -> status timeout (runtime limit is 5 seconds)
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"bash","code":"while :; do :; done"}'
-
-# Fork bomb -> constrained by pids-limit 64; expect contained failure/timeout
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"bash","code":":(){ :|:& }; :"}'
-
-# Memory bomb -> cgroup memory limit 128 MiB; expect memory_limit or runtime_error
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"typescript","code":"const a: Uint8Array[]=[]; while(true) a.push(new Uint8Array(1024*1024));"}'
-
-# Network -> should print BLOCKED; runner NetworkMode is none
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"javascript","code":"fetch(\"https://example.com\").then(r=>console.log(\"REACHED\",r.status)).catch(()=>console.log(\"BLOCKED\"))"}'
-
-# Write outside tmpfs -> expected runtime_error; /etc is on read-only root
-curl -sS "$API_BASE/execute" -H 'Content-Type: application/json' -d '{"language":"bash","code":"echo bad > /etc/devverse-test"}'
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"python","code":"print(\"Hello from Python\")"}'
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"javascript","code":"console.log(\"Hello from JavaScript\")"}'
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"java","code":"class Main { public static void main(String[] args) { System.out.println(\"Hello from Java\"); } }"}'
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"c","code":"#include <stdio.h>\nint main(void){puts(\"Hello from C\");return 0;}"}'
 ```
 
-Never run test payloads outside the isolated runner containers.
+Each should return `status: success` and the greeting in `stdout`. The UI sends every language to `/api/v1/execute` on the current origin.
+
+Run these on a disposable **Docker-mode** host and one at a time:
+
+```sh
+# Invalid C should return compile_error.
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"c","code":"not valid C"}'
+
+# Infinite loop should return timeout (5 second run deadline).
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"bash","code":"while :; do :; done"}'
+
+# Memory allocation should be stopped by the runtime's memory limit.
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"typescript","code":"const a: Uint8Array[]=[]; while(true) a.push(new Uint8Array(1024*1024));"}'
+
+# Fork bomb should stay within the container's PID limit.
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"bash","code":":(){ :|:& }; :"}'
+
+# Network fetch should print BLOCKED in Docker mode (network namespace is disabled).
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"javascript","code":"fetch(\"https://example.com\").then(r=>console.log(\"REACHED\",r.status)).catch(()=>console.log(\"BLOCKED\"))"}'
+
+# Writes outside the runner's writable tmpfs should fail in Docker mode.
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"bash","code":"echo bad > /etc/devverse-test"}'
+
+# Output should be truncated at 64 KB.
+curl -sS "$BASE_URL/api/v1/execute" -H 'Content-Type: application/json' -d '{"language":"bash","code":"yes x | head -c 100000"}'
+```
+
+Do not run hostile payloads directly on the host. **Local mode cannot contain network calls** on generic hosts and has weaker filesystem isolation; do not use it for untrusted public execution when those boundaries are required. The same code samples are useful as smoke tests, but network/file containment must be tested in Docker mode.

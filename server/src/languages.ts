@@ -24,7 +24,7 @@ export const languages: Record<string, LanguageConfig> = {
   javascript: { 
     id:'javascript', 
     name:'JavaScript', 
-    version:'Node LTS', 
+    version:'Node 22',
     image:'devverse/node:22', 
     filename:'main.js', 
     run:['node','/workspace/main.js'], 
@@ -87,7 +87,7 @@ export const languages: Record<string, LanguageConfig> = {
   typescript: {
      id:'typescript', 
      name:'TypeScript', 
-     version:'5.x / Node LTS', 
+     version:'TypeScript 5.7 / Node 22',
      image:'devverse/node:22', 
      filename:'main.ts', 
      compile:['tsc','--target','ES2022','--module','commonjs','--skipLibCheck','--outDir','/tmp/build','/workspace/main.ts'], 

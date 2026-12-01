@@ -82,9 +82,11 @@ app.post('/api/v1/execute',async(req,res)=>{
   if(parsed.data.files.some(f=>f.filename===cfg.filename)||new Set(parsed.data.files.map(f=>f.filename)).size!==parsed.data.files.length)return res.status(400).json({error:'Extra source filenames must be unique and different from the main file.'});
   if(parsed.data.files.length&& !['java','c','cpp'].includes(cfg.id))return res.status(400).json({error:'Multiple files are currently supported for Java, C and C++.'});
   let release:(()=>void)|undefined;
-  const controller=new AbortController();req.on('aborted',()=>controller.abort());
+  const controller=new AbortController();
+  req.on('aborted',()=>controller.abort());
+  res.on('close',()=>{if(!res.writableEnded)controller.abort();});
   try {release=await slot();
-    if(!req.aborted){
+    if(!controller.signal.aborted){
       const result=await execute(
         cfg,
         parsed.data.code,

@@ -14,7 +14,7 @@ RUN npm run build
 FROM python:3.13-slim-bookworm AS runtime
 ENV NODE_ENV=production PORT=5000 DEVVERSE_TEMP_DIR=/var/lib/devverse-work
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc g++ default-jdk golang-go rustc cargo php-cli ruby-full sudo util-linux procps \
+    gcc g++ default-jdk golang-go rustc cargo php-cli ruby-full sudo util-linux procps passwd \
     ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/bin/npm /usr/local/bin/npm
@@ -24,7 +24,7 @@ RUN npm install --global typescript@5.7.2
 RUN groupadd --gid 1001 runner \
     && useradd --uid 1001 --gid runner --home-dir /home/runner --create-home --shell /usr/sbin/nologin runner \
     && useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
-    && install -d -o app -g runner -m 2770 /var/lib/devverse-work \
+    && install -d -o app -g runner -m 2711 /var/lib/devverse-work \
     && printf 'app ALL=(runner) NOPASSWD: /usr/bin/prlimit, /usr/bin/pkill\n' > /etc/sudoers.d/devverse-runner \
     && chmod 0440 /etc/sudoers.d/devverse-runner \
     && visudo -cf /etc/sudoers.d/devverse-runner
