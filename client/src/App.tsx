@@ -145,14 +145,14 @@ setResult(r);
         body:payload,
         signal:controller.signal
       });
-    let accessKey=sessionStorage.getItem('devverse-access-key')||undefined;
+    let accessKey=localStorage.getItem('devverse-access-key')||undefined;
     let response=await request(accessKey);
     if(response.status===401){
       accessKey=window.prompt('This server requires an access key.')||'';
-      if(accessKey)sessionStorage.setItem('devverse-access-key',accessKey);
+      if(accessKey)localStorage.setItem('devverse-access-key',accessKey);
       if(!accessKey)throw Error('An access key is required.');
       response=await request(accessKey);
-      if(response.status===401)sessionStorage.removeItem('devverse-access-key');
+      if(response.status===401)localStorage.removeItem('devverse-access-key');
     }
       if(!response.ok){
         const body=await response.json().catch(()=>({}));

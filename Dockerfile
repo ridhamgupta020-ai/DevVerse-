@@ -15,7 +15,7 @@ COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 
 FROM python:3.13-slim-bookworm AS runtime
-ENV NODE_ENV=production PORT=5000 DEVVERSE_TEMP_DIR=/var/lib/devverse-work
+ENV NODE_ENV=production PORT=5001 DEVVERSE_TEMP_DIR=/var/lib/devverse-work
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc g++ default-jdk golang-go rustc cargo php-cli ruby-full sudo util-linux procps passwd \
     ca-certificates && rm -rf /var/lib/apt/lists/*
@@ -36,7 +36,7 @@ COPY --from=prod-deps /app/server/node_modules ./node_modules
 COPY --from=build /repo/server/dist ./dist
 COPY --from=build /repo/client/dist /app/client/dist
 USER app
-EXPOSE 5000
+EXPOSE 5001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||5000)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||5001)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/index.js"]

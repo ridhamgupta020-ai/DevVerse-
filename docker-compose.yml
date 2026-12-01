@@ -4,8 +4,10 @@ x-app: &app
     dockerfile: Dockerfile
   env_file:
     - server/.env
+  environment: &app-environment
+    PORT: ${PORT:-5001}
   ports:
-    - "127.0.0.1:${PORT:-5000}:5000"
+    - "127.0.0.1:${PORT:-5001}:${PORT:-5001}"
   restart: unless-stopped
   read_only: true
   tmpfs:
@@ -13,7 +15,7 @@ x-app: &app
     - /run:size=16m
     - /var/lib/devverse-work:rw,nosuid,nodev,size=128m,mode=2711,uid=1000,gid=1001
   healthcheck:
-    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||5000)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||5001)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     interval: 30s
     timeout: 5s
     retries: 3
@@ -23,12 +25,14 @@ services:
   app-local:
     <<: *app
     environment:
+      <<: *app-environment
       EXEC_MODE: local
     profiles: [local]
 
   app-docker:
     <<: *app
     environment:
+      <<: *app-environment
       EXEC_MODE: docker
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

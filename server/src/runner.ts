@@ -1,14 +1,41 @@
 import Docker from 'dockerode';
 import { Readable } from 'node:stream';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { LanguageConfig } from './languages.js';
+import { languages, type LanguageConfig } from './languages.js';
 
-const docker = new Docker({ 
-  socketPath: process.env.DOCKER_SOCKET || '/var/run/docker.sock' 
-});
+const dockerSocket = [
+  process.env.DOCKER_SOCKET,
+  '/var/run/docker.sock',
+  join(homedir(), '.docker/run/docker.sock'),
+].find((socket): socket is string => Boolean(socket && existsSync(socket)))
+  || process.env.DOCKER_SOCKET
+  || '/var/run/docker.sock';
+const docker = new Docker({ socketPath: dockerSocket });
+
+export async function checkDockerSetup(): Promise<void> {
+  try {
+    await docker.ping();
+  } catch (error) {
+    throw new Error(
+      `Docker is not reachable at ${dockerSocket}. Start Docker Desktop or set DOCKER_SOCKET to its socket path.`,
+      { cause: error },
+    );
+  }
+
+  const imageTags = new Set((await docker.listImages()).flatMap(image => image.RepoTags ?? []));
+  const missingImages = [...new Set(Object.values(languages).map(language => language.image))]
+    .filter(image => !imageTags.has(image));
+  if (missingImages.length) {
+    throw new Error(
+      `Missing runner images: ${missingImages.join(', ')}. Build them from the repo root with: bash deploy/build-runners.sh`,
+    );
+  }
+}
+
 const LIMIT = 64 * 1024;
 const TRUNCATION_MARKER = '\n… output truncated at 64 KB …';
 const OUTPUT_PAYLOAD_LIMIT = LIMIT - Buffer.byteLength(TRUNCATION_MARKER);

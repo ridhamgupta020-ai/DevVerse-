@@ -50,11 +50,11 @@ sudo chown devverse:devverse /opt/devverse
 git clone YOUR_REPO_URL /opt/devverse
 cd /opt/devverse
 cp server/.env.example server/.env
-nano server/.env  # set EXEC_MODE=docker, PORT=5000, NODE_ENV=production, ACCESS_KEY
+nano server/.env  # set EXEC_MODE=docker, PORT=5001, NODE_ENV=production, ACCESS_KEY
 export DOCKER_GID="$(getent group docker | cut -d: -f3)"
 bash deploy/build-runners.sh
 docker compose --profile docker up -d --build app-docker
-curl -i http://127.0.0.1:5000/api/v1/health
+curl -i http://127.0.0.1:5001/api/v1/health
 ```
 
 The Docker socket mount gives the API root-equivalent control of the VPS. The API runs as `app` and gets only the host Docker group as a supplemental group; never publish the Docker API on TCP. Runner containers still have the per-run Docker restrictions. Keep the app bound to loopback behind Nginx.

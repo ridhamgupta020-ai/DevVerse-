@@ -11,7 +11,7 @@ npm install
 npm run build
 ```
 
-For local development, copy `server/.env.example` to `server/.env`, set `EXEC_MODE=docker` and start the API and Vite client with `npm run dev`. Vite proxies `/api` to `http://localhost:5000`. `VITE_API_URL` is optional; if unset, the app uses `/api/v1` on its current origin.
+For local development, copy `server/.env.example` to `server/.env`, set `EXEC_MODE=docker` and start the API and Vite client with `npm run dev`. Vite proxies `/api` to `http://localhost:5001`. `VITE_API_URL` is optional; if unset, the app uses `/api/v1` on its current origin.
 
 ## Execution modes
 

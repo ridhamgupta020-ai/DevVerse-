@@ -10,7 +10,7 @@ import pino from 'pino';
 import { pinoHttp } from 'pino-http';
 import { z } from 'zod';
 import { languages } from './languages.js';
-import { execute } from './runner.js';
+import { checkDockerSetup, execute } from './runner.js';
 
 const log=pino({level:process.env.LOG_LEVEL||'info'}); const app=express();
 const origins=(process.env.ALLOWED_ORIGINS||'https://dev-verse-opal.vercel.app,http://localhost:5173').split(',').map(s=>s.trim()).filter(Boolean);
@@ -114,12 +114,32 @@ app.use((err:unknown,_req:express.Request,res:express.Response,
   const status=err&&typeof err==='object'&&'status'in err?Number((err as {status:number}).status):403;
   res.status(status===400||status===413?status:403).json({error:status===413?'Request body is too large.':status===400?'Request body must be valid JSON.':'Request origin is not allowed.'});
   });
-const port=Number(process.env.PORT)||5000;
-const server=app.listen(port,()=>log.info({port},'DevVerse API listening'));
+const port=Number(process.env.PORT)||5001;
+let server:ReturnType<typeof app.listen>|undefined;
+
+async function startServer(){
+  if((process.env.EXEC_MODE||'docker')==='docker')await checkDockerSetup();
+  const listeningServer=app.listen(port,()=>{
+    console.log(`DevVerse server listening on http://localhost:${port}`);
+  });
+  listeningServer.on('error',(error:NodeJS.ErrnoException)=>{
+    if(error.code==='EADDRINUSE'){
+      console.error(`Port ${port} is already in use. Run \`lsof -i :${port}\` to see what is using it, or set PORT=another.`);
+    }else{
+      console.error('DevVerse server failed to start:',error.message);
+    }
+    process.exit(1);
+  });
+  server=listeningServer;
+}
+void startServer().catch(error=>{
+  console.error(error instanceof Error?error.message:'DevVerse server failed to start.');
+  process.exit(1);
+});
 
 async function shutdown(signal:string){
 log.info({signal},'shutting down');
-server.close(()=>process.exit(0));
+server?.close(()=>process.exit(0));
 setTimeout(()=>process.exit(1),10_000).unref();
 }
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
