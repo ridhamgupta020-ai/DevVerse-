@@ -1,0 +1,15 @@
+{
+  "services": {
+    "devverse": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "Dockerfile"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": { "service": "devverse" }
+    }
+  ]
+}
