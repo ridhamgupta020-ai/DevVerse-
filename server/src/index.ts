@@ -13,7 +13,11 @@ import { languages } from './languages.js';
 import { checkRunnerSetup, execute, RunnerError, type RunnerHealth } from './runner.js';
 
 const log=pino({level:process.env.LOG_LEVEL||'info'}); const app=express();
-const origins=(process.env.ALLOWED_ORIGINS||'https://dev-verse-opal.vercel.app,http://localhost:5173').split(',').map(s=>s.trim()).filter(Boolean);
+const origins=[...new Set([
+  'https://dev-verse-opal.vercel.app',
+  'http://localhost:5173',
+  ...(process.env.ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean),
+])];
 
 //app.use(express.json({limit:'170kb'}));
 app.disable('x-powered-by'); 
@@ -22,10 +26,12 @@ if(process.env.TRUST_PROXY){
   app.set('trust proxy',/^\d+$/.test(trust)?Number(trust):trust);
 } 
 app.use(helmet()); 
-app.use(cors({origin(origin,cb){if(!origin||origins.includes(origin))return cb(null,true);
+const corsOptions:cors.CorsOptions={origin(origin,cb){if(!origin||origins.includes(origin))return cb(null,true);
   cb(new Error('Origin not allowed'));},
-  methods:['GET','POST'],
-  allowedHeaders:['Content-Type','X-API-Key']}));
+  methods:['GET','POST','OPTIONS'],
+  allowedHeaders:['Content-Type','X-Access-Key','X-API-Key'],
+  optionsSuccessStatus:204};
+app.use(cors(corsOptions));
   app.use(express.json({limit:'200kb'})); 
   app.use(pinoHttp({logger:log}));
 app.use('/api/',rateLimit({windowMs:Number(process.env.RATE_LIMIT_WINDOW_MS)||60_000,limit:Number(process.env.RATE_LIMIT_MAX)||20,standardHeaders:true,legacyHeaders:false}));
@@ -35,7 +41,7 @@ let runnerHealth:RunnerHealth={
   message:'Runner self-check has not completed.',
 };
 const healthHandler=(_req:express.Request,res:express.Response)=>res
-  .status(runnerHealth.status==='ok'?200:503)
+  .status(200)
   .json({
     status:runnerHealth.status==='ok'?'ok':'degraded',
     runner:{mode:runnerHealth.mode,status:runnerHealth.status,message:runnerHealth.message,missing:runnerHealth.missing},
@@ -78,7 +84,7 @@ function slot():Promise<()=>void>{
 app.post('/api/v1/execute',async(req,res)=>{
   const expectedKey=process.env.ACCESS_KEY;
   if(expectedKey){
-    const supplied=Buffer.from(req.header('x-api-key')||'');
+    const supplied=Buffer.from(req.header('x-access-key')||req.header('x-api-key')||'');
     const expected=Buffer.from(expectedKey);
     if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return res.status(401).json({error:'An access key is required.'});
   }
@@ -149,8 +155,8 @@ async function startServer(){
     };
     log.error({err:error},'runner startup self-check failed');
   }
-  const listeningServer=app.listen(port,()=>{
-    console.log(`DevVerse server listening on http://localhost:${port}`);
+  const listeningServer=app.listen(port,'0.0.0.0',()=>{
+    console.log(`DevVerse server listening on http://0.0.0.0:${port} | EXEC_MODE=${process.env.EXEC_MODE||'docker'} | ALLOWED_ORIGINS=${origins.join(',')}`);
   });
   listeningServer.on('error',(error:NodeJS.ErrnoException)=>{
     if(error.code==='EADDRINUSE'){

@@ -4,7 +4,7 @@ import{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import Editor from'@monaco-editor/react';
 import{Play,Square,Copy,Download,RotateCcw,Share2,Sun,Moon,Terminal,ChevronDown,Code2,LoaderCircle,Check,ExternalLink}from'lucide-react';
 import{starters}from'./starters';
-import{API_BASE_URL}from'./config';
+import{API_BASE_URL,apiUrl,isMixedContentUrl}from'./config';
 
 
 type Lang={
@@ -76,6 +76,9 @@ export default function App(){
     [theme,setTheme]=useState<'vs-dark'|'light'>(()=>localStorage.getItem('devverse-theme')==='light'?'light':'vs-dark'),
     [busy,setBusy]=useState(false),
     [error,setError]=useState(''),
+    [showConnectionDetails,setShowConnectionDetails]=useState(false),
+    [connectionTest,setConnectionTest]=useState(''),
+    [testingConnection,setTestingConnection]=useState(false),
     [copied,setCopied]=useState(false),
     [mobilePane,setMobilePane]=useState<'editor'|'console'>('editor');
 
@@ -113,6 +116,42 @@ useEffect(()=>{localStorage.setItem(`devverse-files-${language}`,
 setResult(r);
  setBusy(false);if(timeoutRef.current)clearTimeout(timeoutRef.current);
 };
+ const connectionFailure=(url:string,errorName:string,errorMessage:string)=>{
+  console.error(`DevVerse API request failed: ${url}`,{url,errorName,errorMessage});
+  if(isMixedContentUrl(url))return 'Mixed content blocked: this page uses HTTPS but the API URL uses HTTP. Set VITE_API_URL to an HTTPS URL.';
+  if(errorName==='TimeoutError')return 'The request timed out after 30 seconds. The server may be asleep or still starting; retry shortly.';
+  const host=new URL(url,window.location.href).host;
+  return `Cannot reach ${host}. Server may be down, asleep or blocking this site.`;
+ };
+ const testConnection=useCallback(async()=>{
+  const url=apiUrl('health');
+  setTestingConnection(true);setConnectionTest('');
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),30_000);
+  try{
+    if(isMixedContentUrl(url)){
+      const message=connectionFailure(url,'MixedContentError','An HTTPS page cannot call an HTTP API URL.');
+      setConnectionTest(message);return;
+    }
+    const response=await fetch(url,{signal:controller.signal});
+    const body=await response.json().catch(()=>({}));
+    if(!response.ok){
+      const message=body.message||body.runner?.message||body.error||response.statusText;
+      const errorMessage=`HTTP ${response.status}: ${message}`;
+      console.error('DevVerse API request failed',{url,errorName:'HttpError',errorMessage});
+      setConnectionTest(`Server returned HTTP ${response.status}: ${message}`);return;
+    }
+    setConnectionTest(`Connected: HTTP ${response.status}${body.status?` (${body.status})`:''}.`);
+  }catch(error){
+    const timedOut=controller.signal.aborted;
+    const errorName=timedOut?'TimeoutError':error instanceof Error?error.name:'UnknownError';
+    const errorMessage=error instanceof Error?error.message:'Unknown network error';
+    if(timedOut)console.error(`DevVerse API request failed: ${url}`,{url,errorName,errorMessage});
+    setConnectionTest(connectionFailure(url,errorName,errorMessage));
+  }finally{
+    clearTimeout(timer);setTestingConnection(false);
+  }
+ },[]);
  const stop=useCallback(()=>{apiAbort.current?.abort();
  apiAbort.current=null;
  if(timeoutRef.current)clearTimeout(timeoutRef.current);setBusy(false);
@@ -126,25 +165,31 @@ setResult(r);
 },[]);
  const run=useCallback(async()=>{
   if(busy)return;setBusy(true);
-  setError('');
+  setError('');setShowConnectionDetails(false);setConnectionTest('');
   setResult(null);
   setMobilePane('console');
   const begin=performance.now();
    const controller=new AbortController();apiAbort.current=controller;
    let requestTimedOut=false;
-   timeoutRef.current=setTimeout(()=>{requestTimedOut=true;controller.abort();},15_000);
+   timeoutRef.current=setTimeout(()=>{requestTimedOut=true;controller.abort();},30_000);
    try{
-    const requestUrl=`${API_BASE_URL}/execute`;
+    const requestUrl=apiUrl('execute');
     const payload=JSON.stringify({language,code,stdin,files});
     const request=(key?:string)=>fetch(requestUrl,{
         method:'POST',
         headers:{
           'Content-Type':'application/json',
-          ...(key?{'X-API-Key':key}:{})
+          ...(key?{'X-Access-Key':key}:{})
         },
         body:payload,
         signal:controller.signal
       });
+    if(isMixedContentUrl(requestUrl)){
+      const message=connectionFailure(requestUrl,'MixedContentError','An HTTPS page cannot call an HTTP API URL.');
+      setError(message);setShowConnectionDetails(true);
+      finish({stdout:'',stderr:message,exitCode:null,timeMs:Math.round(performance.now()-begin),status:'runtime_error'});
+      return;
+    }
     let accessKey=localStorage.getItem('devverse-access-key')||undefined;
     let response=await request(accessKey);
     if(response.status===401){
@@ -156,21 +201,31 @@ setResult(r);
     }
       if(!response.ok){
         const body=await response.json().catch(()=>({}));
-        throw Error(body.error||`The execution API returned HTTP ${response.status}${response.statusText?` (${response.statusText})`:''}.`);
+        const serverMessage=body.message||body.runner?.message||body.error||response.statusText||'No server message was provided.';
+        const errorMessage=`HTTP ${response.status}: ${serverMessage}`;
+        console.error('DevVerse API request failed',{url:requestUrl,errorName:'HttpError',errorMessage});
+        const message=`Server returned HTTP ${response.status}: ${serverMessage}`;
+        setError(message);setShowConnectionDetails(true);
+        finish({stdout:'',stderr:message,exitCode:null,timeMs:Math.round(performance.now()-begin),status:'runtime_error'});
+        return;
       }
       const r=await response.json();
       finish(r);}catch(e){if(e instanceof DOMException&&e.name==='AbortError'&&!requestTimedOut)return;
-        if(requestTimedOut){const message='The execution request timed out after 15 seconds. Try again or check the execution server.';setError(message);finish({stdout:'',stderr:message,exitCode:null,timeMs:15_000,status:'timeout'});return;}
-        const message=e instanceof TypeError
-          ?'Server is not responding. Check your connection and retry.'
-          :`Execution service error: ${e instanceof Error?e.message:'Unknown network error'}`;
-        setError(message);
+        const errorName=requestTimedOut?'TimeoutError':e instanceof Error?e.name:'UnknownError';
+        const errorMessage=e instanceof Error?e.message:'Unknown network error';
+        const requestUrl=apiUrl('execute');
+        const message=requestTimedOut
+          ?connectionFailure(requestUrl,errorName,errorMessage)
+          :e instanceof TypeError
+            ?connectionFailure(requestUrl,errorName,errorMessage)
+            :`Execution service error: ${errorMessage}`;
+        setError(message);setShowConnectionDetails(true);
         finish({
           stdout:'',
-          stderr:'',
+          stderr:message,
           exitCode:null,
           timeMs:Math.round(performance.now()-begin),
-          status:'runtime_error'
+          status:requestTimedOut?'timeout':'runtime_error'
         });}
         finally{
           apiAbort.current=null;  
@@ -261,7 +316,7 @@ setActiveFile(name);
  <main className="workspace"><section className={`editor-panel ${mobilePane==='console'?'mobile-hidden':''}`}><div className="panel-heading"><div className="file-tabs"><button className={`file-tab ${activeFile===mainFilename?'active-file':''}`} onClick={()=>setActiveFile(mainFilename)}><span className="file-dot"/>{mainFilename}</button>{files.map(f=><button key={f.filename} className={`file-tab ${activeFile===f.filename?'active-file':''}`} onClick={()=>setActiveFile(f.filename)}><span className="file-dot extra-dot"/>{f.filename}<span onClick={e=>{e.stopPropagation();setFiles(prev=>prev.filter(x=>x.filename!==f.filename));setActiveFile(mainFilename);}} className="tab-close">×</span></button>)}{['java','c','cpp'].includes(language)&&<button className="add-file" title="Add source file" onClick={addFile}>+</button>}</div><div className="panel-tools"><span>UTF-8</span><span>Spaces: 2</span></div></div><div className="editor-wrap"><Editor key={`${language}-${activeFile}`} height="100%" language={activeFile.endsWith('.h')?(language==='c'?'c':'cpp'):current.monaco} value={displayCode} onChange={v=>setActiveCode(v||'')} onMount={editor=>{editorRef.current=editor}} theme={theme} options={{fontSize,fontFamily:'JetBrains Mono, monospace',minimap:{enabled:false},scrollBeyondLastLine:false,automaticLayout:true,padding:{top:20,bottom:20},lineNumbers:'on',renderLineHighlight:'all',wordWrap:'on',tabSize:2,overviewRulerBorder:false,hideCursorInOverviewRuler:true,contextmenu:true}}/></div><div className="editor-footer"><span>Ln {editorRef.current?.getPosition()?.lineNumber||1}, Col {editorRef.current?.getPosition()?.column||1}</span><span>DevVerse Editor</span></div></section>
  <div className="mobile-switch"><button className={mobilePane==='editor'?'active':''} onClick={()=>setMobilePane('editor')}><Code2 size={14}/>Editor</button><button className={mobilePane==='console'?'active':''} onClick={()=>setMobilePane('console')}><Terminal size={14}/>Console</button></div>
  <section className={`console-panel ${mobilePane==='editor'?'mobile-hidden':''}`}><div className="console-top"><div className="console-tabs"><button className={tab==='output'?'selected':''} onClick={()=>setTab('output')}>Output</button><button className={tab==='errors'?'selected':''} onClick={()=>setTab('errors')}>Errors{result?.stderr&&<span className="error-count">1</span>}</button><button className={tab==='stdin'?'selected':''} onClick={()=>setTab('stdin')}>Input</button></div><div className="console-tools">{result&&<><span className={`status-badge ${result.status}`}>{result.status.replace('_',' ')}</span><span className="runtime">{result.timeMs} ms</span></>}</div></div>
- {tab==='stdin'?<div className="stdin-area"><div className="stdin-label">Standard input <span>Provide input for your program</span></div><textarea value={stdin} onChange={e=>setStdin(e.target.value)} placeholder="Type input here..." /></div>:<div className="output-area">{error&&<div className="backend-error"><span className="error-mark">!</span><div><strong>{error.startsWith('Server is not responding')?'Server is not responding':'Execution service error'}</strong><p>{error}</p><button onClick={()=>void run()}>Retry <ExternalLink size={12}/></button></div></div>}{!error&&!result&&!busy&&<div className="empty-output"><div className="empty-icon"><Terminal size={20}/></div><strong>Ready when you are</strong><span>Run your code to see the output here</span><kbd>Ctrl <b>+</b> Enter</kbd></div>}{busy&&<div className="running"><LoaderCircle size={18}/><span>Running your code…</span></div>}{result&&!error&&<pre className="result-text">{tab==='output'?result.stdout||(!result.stderr?'Program finished with no output.':''):result.stderr||'No errors to display.'}</pre>}</div>}
+ {tab==='stdin'?<div className="stdin-area"><div className="stdin-label">Standard input <span>Provide input for your program</span></div><textarea value={stdin} onChange={e=>setStdin(e.target.value)} placeholder="Type input here..." /></div>:<div className="output-area">{error&&<div className="backend-error"><span className="error-mark">!</span><div><strong>{error.startsWith('Cannot reach')?'Server is not responding':error.startsWith('Mixed content')?'Mixed content blocked':error.startsWith('The request timed out')?'Request timed out':error.startsWith('Server returned HTTP')?'Server response error':'Execution service error'}</strong><p>{error}</p>{showConnectionDetails&&<small className="connection-details">Connection details: {API_BASE_URL}</small>}{connectionTest&&<small className="connection-details">{connectionTest}</small>}<div className="connection-actions"><button onClick={()=>void run()}>Retry <ExternalLink size={12}/></button><button onClick={()=>void testConnection()} disabled={testingConnection}>{testingConnection?'Testing…':'Test connection'}</button></div></div></div>}{!error&&!result&&!busy&&<div className="empty-output"><div className="empty-icon"><Terminal size={20}/></div><strong>Ready when you are</strong><span>Run your code to see the output here</span><kbd>Ctrl <b>+</b> Enter</kbd></div>}{busy&&<div className="running"><LoaderCircle size={18}/><span>Running your code…</span></div>}{result&&!error&&<pre className="result-text">{tab==='output'?result.stdout||(!result.stderr?'Program finished with no output.':''):result.stderr||'No errors to display.'}</pre>}</div>}
  <div className="console-footer"><span><span className="connection-dot"/>Server runtime</span>{result&&<span>Exit code: {result.exitCode??'—'}</span>}</div></section></main>
  <footer className="bottom-bar"><div className="bottom-left"><span className="online-dot"/>All systems operational<span className="bottom-divider"/><span>11 languages</span></div><div className="bottom-right"><span>Built for curious minds</span><span className="bottom-divider"/><span className="brand-mini">DevVerse <span>✳</span></span></div><div className="run-buttons">{busy&&<button className="stop-btn" onClick={stop}><Square size={13} fill="currentColor"/>Stop</button>}<button className="run-btn" onClick={()=>void run()} disabled={busy}><Play size={14} fill="currentColor"/>{busy?'Running':'Run'}<kbd>⌘ ↵</kbd></button></div></footer></div>
 }
