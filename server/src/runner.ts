@@ -1,7 +1,7 @@
 import Docker from 'dockerode';
 import { Readable } from 'node:stream';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { constants, existsSync, accessSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile, chmod } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,24 +16,100 @@ const dockerSocket = [
   || '/var/run/docker.sock';
 const docker = new Docker({ socketPath: dockerSocket });
 
-export async function checkDockerSetup(): Promise<void> {
+export type RunnerHealth = {
+  mode: 'docker'|'local'|'invalid';
+  status: 'ok'|'degraded';
+  message: string;
+  missing?: string[];
+  diagnostic?: unknown;
+};
+
+export class RunnerError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'RunnerError';
+  }
+}
+
+const LOCAL_PATH = ['/usr/local/bin','/usr/bin','/bin'];
+
+function executableExists(command: string): boolean {
+  const candidates = command.startsWith('/')
+    ? [command]
+    : LOCAL_PATH.map(directory => join(directory, command));
+  return candidates.some(candidate => {
+    try {
+      accessSync(candidate, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function checkDockerSetup(): Promise<RunnerHealth> {
   try {
     await docker.ping();
   } catch (error) {
-    throw new Error(
-      `Docker is not reachable at ${dockerSocket}. Start Docker Desktop or set DOCKER_SOCKET to its socket path.`,
-      { cause: error },
-    );
+    return {
+      mode: 'docker',
+      status: 'degraded',
+      message: `Docker is not reachable at ${dockerSocket}. Start Docker Desktop or set DOCKER_SOCKET to its socket path.`,
+      diagnostic: error,
+    };
   }
 
-  const imageTags = new Set((await docker.listImages()).flatMap(image => image.RepoTags ?? []));
-  const missingImages = [...new Set(Object.values(languages).map(language => language.image))]
-    .filter(image => !imageTags.has(image));
-  if (missingImages.length) {
-    throw new Error(
-      `Missing runner images: ${missingImages.join(', ')}. Build them from the repo root with: bash deploy/build-runners.sh`,
-    );
+  try {
+    const imageTags = new Set((await docker.listImages()).flatMap(image => image.RepoTags ?? []));
+    const missingImages = [...new Set(Object.values(languages).map(language => language.image))]
+      .filter(image => !imageTags.has(image));
+    if (missingImages.length) {
+      return {
+        mode: 'docker',
+        status: 'degraded',
+        message: `Runner images are missing: ${missingImages.join(', ')}. Build them from the repo root with: bash deploy/build-runners.sh`,
+        missing: missingImages,
+      };
+    }
+    return { mode: 'docker', status: 'ok', message: 'Docker is reachable and all runner images are present.' };
+  } catch (error) {
+    return {
+      mode: 'docker',
+      status: 'degraded',
+      message: 'Docker is reachable, but runner images could not be listed.',
+      diagnostic: error,
+    };
   }
+}
+
+async function checkLocalSetup(): Promise<RunnerHealth> {
+  const configuredCommands = Object.values(languages).flatMap(language => [
+    language.compile?.[0],
+    language.run[0],
+  ]).filter((command): command is string => Boolean(command && !command.startsWith('/')));
+  const requiredCommands = [...new Set([
+    ...configuredCommands,
+    '/usr/bin/sudo',
+    '/usr/bin/prlimit',
+    '/usr/bin/pkill',
+    '/usr/bin/env',
+  ])];
+  const missing = requiredCommands.filter(command => !executableExists(command));
+  return missing.length
+    ? {
+        mode: 'local',
+        status: 'degraded',
+        message: `EXEC_MODE=local is missing required compiler/runtime tools: ${missing.join(', ')}. Install them or use EXEC_MODE=docker.`,
+        missing,
+      }
+    : { mode: 'local', status: 'ok', message: 'All local compiler, runtime, and process-limit tools are present.' };
+}
+
+export async function checkRunnerSetup(): Promise<RunnerHealth> {
+  const mode = process.env.EXEC_MODE || 'docker';
+  if (mode === 'docker') return checkDockerSetup();
+  if (mode === 'local') return checkLocalSetup();
+  return { mode: 'invalid', status: 'degraded', message: 'EXEC_MODE must be either "docker" or "local".' };
 }
 
 const LIMIT = 64 * 1024;
@@ -266,8 +342,39 @@ async function executeLocal(cfg:LanguageConfig, code:string, stdin:string, signa
   }
 }
 
+function explainRunnerFailure(error: unknown, cfg: LanguageConfig, mode: string): RunnerError {
+  if (error instanceof RunnerError) return error;
+  const err = error instanceof Error
+    ? error as NodeJS.ErrnoException & { statusCode?: number }
+    : undefined;
+  const detail = err?.message ?? String(error);
+
+  if (mode === 'docker') {
+    if (err?.code === 'ENOENT' || err?.code === 'ECONNREFUSED' || /docker\.sock|docker is not reachable/i.test(detail)) {
+      return new RunnerError(`Docker is not reachable at ${dockerSocket}. Start Docker Desktop or set DOCKER_SOCKET to its socket path.`, { cause: error });
+    }
+    if (err?.statusCode === 404 || /no such image/i.test(detail)) {
+      return new RunnerError(`Runner image ${cfg.image} not found. From the repo root, run: bash deploy/build-runners.sh`, { cause: error });
+    }
+    return new RunnerError(`Could not start runner image ${cfg.image}. Check Docker and run bash deploy/build-runners.sh if the image is missing.`, { cause: error });
+  }
+
+  if (mode === 'local' && err?.code === 'ENOENT') {
+    return new RunnerError(`Local runner executable ${err.path ?? 'or compiler'} was not found. Install the required tools or use EXEC_MODE=docker.`, { cause: error });
+  }
+  if (mode === 'local') {
+    return new RunnerError(`Local runner could not start for ${cfg.name}. Check its compiler/runtime and DEVVERSE_TEMP_DIR permissions.`, { cause: error });
+  }
+  return new RunnerError('EXEC_MODE must be either "docker" or "local".', { cause: error });
+}
+
 export async function execute(cfg:LanguageConfig, code:string, stdin:string, signal?:AbortSignal, extraFiles:Array<{filename:string;code:string}> = []):Promise<Result> {
-  return process.env.EXEC_MODE==='local'
-    ? executeLocal(cfg,code,stdin,signal,extraFiles)
-    : executeDocker(cfg,code,stdin,signal,extraFiles);
+  const mode = process.env.EXEC_MODE || 'docker';
+  try {
+    if (mode === 'local') return await executeLocal(cfg,code,stdin,signal,extraFiles);
+    if (mode === 'docker') return await executeDocker(cfg,code,stdin,signal,extraFiles);
+    throw new RunnerError('EXEC_MODE must be either "docker" or "local".');
+  } catch (error) {
+    throw explainRunnerFailure(error,cfg,mode);
+  }
 }
