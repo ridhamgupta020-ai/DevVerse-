@@ -41,12 +41,13 @@ let runnerHealth:RunnerHealth={
   message:'Runner self-check has not completed.',
 };
 const healthHandler=(_req:express.Request,res:express.Response)=>res
-  .status(200)
+  .status(runnerHealth.status==='ok'?200:503)
   .json({
     status:runnerHealth.status==='ok'?'ok':'degraded',
     runner:{mode:runnerHealth.mode,status:runnerHealth.status,message:runnerHealth.message,missing:runnerHealth.missing},
   });
 app.get('/health',healthHandler);
+app.get('/live',(_req,res)=>res.status(200).json({status:'ok'}));
 app.get('/api/v1/health',healthHandler);
 app.get('/api/v1/languages',(_req,res)=>res.json(Object.values(languages).map(({id,name,version,monaco,extension})=>({id,name,version,monaco,extension}))));
 
@@ -61,6 +62,13 @@ const schema=z.object({
     code:z.string().max(100*1024)
   }).strict()).max(8).default([])
 }).strict();
+
+const MAX_JSON_BYTES=200*1024;
+app.use((req,res,next)=>{
+  const length=Number(req.header('content-length'));
+  if(Number.isFinite(length)&&length>MAX_JSON_BYTES)return res.status(413).json({error:'Request body is too large.'});
+  next();
+});
 
 
 const concurrency=Math.max( 1,
@@ -156,7 +164,7 @@ async function startServer(){
     log.error({err:error},'runner startup self-check failed');
   }
   const listeningServer=app.listen(port,'0.0.0.0',()=>{
-    console.log(`DevVerse server listening on http://0.0.0.0:${port} | EXEC_MODE=${process.env.EXEC_MODE||'docker'} | ALLOWED_ORIGINS=${origins.join(',')}`);
+  log.info({port,mode:process.env.EXEC_MODE||'docker'},'DevVerse server listening');
   });
   listeningServer.on('error',(error:NodeJS.ErrnoException)=>{
     if(error.code==='EADDRINUSE'){

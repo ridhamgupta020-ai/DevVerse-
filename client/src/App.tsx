@@ -83,6 +83,7 @@ export default function App(){
     [mobilePane,setMobilePane]=useState<'editor'|'console'>('editor');
 
     const apiAbort=useRef<AbortController|null>(null),
+    runId=useRef(0),
     timeoutRef=useRef<ReturnType<typeof setTimeout>|null>(null),
     editorRef=useRef<any>(null);
 
@@ -153,6 +154,7 @@ setResult(r);
   }
  },[]);
  const stop=useCallback(()=>{apiAbort.current?.abort();
+ runId.current++;
  apiAbort.current=null;
  if(timeoutRef.current)clearTimeout(timeoutRef.current);setBusy(false);
  finish({
@@ -165,6 +167,7 @@ setResult(r);
 },[]);
  const run=useCallback(async()=>{
   if(busy)return;setBusy(true);
+  const thisRun=++runId.current;
   setError('');setShowConnectionDetails(false);setConnectionTest('');
   setResult(null);
   setMobilePane('console');
@@ -190,14 +193,14 @@ setResult(r);
       finish({stdout:'',stderr:message,exitCode:null,timeMs:Math.round(performance.now()-begin),status:'runtime_error'});
       return;
     }
-    let accessKey=localStorage.getItem('devverse-access-key')||undefined;
+    let accessKey=sessionStorage.getItem('devverse-access-key')||undefined;
     let response=await request(accessKey);
     if(response.status===401){
       accessKey=window.prompt('This server requires an access key.')||'';
-      if(accessKey)localStorage.setItem('devverse-access-key',accessKey);
+      if(accessKey)sessionStorage.setItem('devverse-access-key',accessKey);
       if(!accessKey)throw Error('An access key is required.');
       response=await request(accessKey);
-      if(response.status===401)localStorage.removeItem('devverse-access-key');
+      if(response.status===401)sessionStorage.removeItem('devverse-access-key');
     }
       if(!response.ok){
         const body=await response.json().catch(()=>({}));
@@ -210,7 +213,7 @@ setResult(r);
         return;
       }
       const r=await response.json();
-      finish(r);}catch(e){if(e instanceof DOMException&&e.name==='AbortError'&&!requestTimedOut)return;
+      if(thisRun===runId.current)finish(r);}catch(e){if(e instanceof DOMException&&e.name==='AbortError'&&!requestTimedOut)return;
         const errorName=requestTimedOut?'TimeoutError':e instanceof Error?e.name:'UnknownError';
         const errorMessage=e instanceof Error?e.message:'Unknown network error';
         const requestUrl=apiUrl('execute');
@@ -219,6 +222,7 @@ setResult(r);
           :e instanceof TypeError
             ?connectionFailure(requestUrl,errorName,errorMessage)
             :`Execution service error: ${errorMessage}`;
+        if(thisRun!==runId.current)return;
         setError(message);setShowConnectionDetails(true);
         finish({
           stdout:'',
@@ -228,7 +232,7 @@ setResult(r);
           status:requestTimedOut?'timeout':'runtime_error'
         });}
         finally{
-          apiAbort.current=null;  
+          if(thisRun===runId.current)apiAbort.current=null;  
         }
  },
  [busy,language,code,stdin,files]);
@@ -259,20 +263,21 @@ setResult(r);
 }]);
 setActiveFile(name);
 };
- const copy=async()=>{await navigator.clipboard.writeText(displayCode);
+  const copy=async()=>{try{await navigator.clipboard.writeText(displayCode);
   setCopied(true);
   setTimeout(()=>setCopied(false),1500)
-  ;};
+  ;}catch{setError('Clipboard access is unavailable. Select and copy the source from the editor.')}};
   const download=()=>{const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([displayCode],
       {type:'text/plain'}
     ));
     a.download=activeFile||mainFilename;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(()=>URL.revokeObjectURL(a.href),0);
   };
-  const share=async()=>{location.hash=btoa(unescape(encodeURIComponent(code)));
+  const share=async()=>{try{location.hash=btoa(unescape(encodeURIComponent(code)));
     await navigator.clipboard.writeText(location.href);
+  }catch{setError('Could not create or copy a share link. The source may exceed the URL size limit.');}
   };
   const reset=()=>{
     if(activeFile===mainFilename)setCode(starters[language]||'');
