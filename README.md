@@ -4,11 +4,12 @@ DevVerse is a self-hosted online compiler. One production image serves the React
 
 ## Build and develop
 
-Install dependencies and build both workspaces from the repository root:
+Use Node.js 22 or newer. Install dependencies and build both workspaces from the repository root:
 
 ```sh
 npm install
 npm run build
+npm test
 ```
 
 For local development, copy `server/.env.example` to `server/.env`, set `EXEC_MODE=docker` and start the API and Vite client with `npm run dev`. Vite proxies `/api` to `http://localhost:5001`. `VITE_API_URL` is optional; if unset, the app uses `/api/v1` on its current origin.
@@ -23,10 +24,13 @@ Both modes use `server/src/languages.ts`. Available languages are Python 3.13, J
 ## API
 
 - `GET /api/v1/health`
+- `GET /live` (process liveness; does not check runner readiness)
 - `GET /api/v1/languages`
 - `POST /api/v1/execute` with `{"language":"python","code":"print('hello')","stdin":""}`
 
 Code is limited to 100 KB; combined source files are limited to 100 KB and stdin to 64 KB. The API uses Helmet, an origin allowlist, per-IP rate limiting, a bounded execution queue and an optional `ACCESS_KEY`. When configured, the client asks for the key and keeps it only in session storage. CORS is not authentication.
+
+`/api/v1/health` is a readiness check and returns HTTP 503 until runner setup succeeds. `/live` only indicates that the HTTP process is responding. Configure `ALLOWED_ORIGINS` with comma-separated exact origins and set a strong `ACCESS_KEY` before exposing an instance publicly. The current optional key is shared by all users; it is not user identity or per-user quota enforcement.
 
 ## Deploy one service
 
