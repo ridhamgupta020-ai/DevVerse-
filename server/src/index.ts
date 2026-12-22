@@ -63,6 +63,13 @@ const schema=z.object({
   }).strict()).max(8).default([])
 }).strict();
 
+const MAX_JSON_BYTES=200*1024;
+app.use((req,res,next)=>{
+  const length=Number(req.header('content-length'));
+  if(Number.isFinite(length)&&length>MAX_JSON_BYTES)return res.status(413).json({error:'Request body is too large.'});
+  next();
+});
+
 
 const concurrency=Math.max( 1,
   Number(process.env.RUN_CONCURRENCY)||4),
