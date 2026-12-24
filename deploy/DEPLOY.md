@@ -5,7 +5,7 @@ The root `Dockerfile` builds the client and API together. Express serves `client
 ## Render or Railway
 
 1. Create one Web Service from the repository, with the repository root as its build context and the root `Dockerfile` selected.
-2. Set `EXEC_MODE=local`, `NODE_ENV=production`, and `PORT` to the platform-provided port. Optionally set a long random `ACCESS_KEY`; the browser asks for it and retains it in session storage.
+2. Set `EXEC_MODE=docker`, `NODE_ENV=production`, and `PORT` to the platform-provided port. Build and run the runner images on a host with Docker access; do not use local mode for a public untrusted-code service because it cannot guarantee network isolation. Set `ALLOWED_ORIGINS` to the exact frontend origin and optionally set a long random `ACCESS_KEY`.
 3. Deploy, then open the service URL. It should show the editor. Check `https://<service-host>/api/v1/health` for `{"status":"ok"}`.
 
 No Vercel client project settings are needed. If a custom domain currently points to Vercel, move its DNS to the unified service only after it passes the tests. Retire the old Vercel server and client projects after migration is verified.

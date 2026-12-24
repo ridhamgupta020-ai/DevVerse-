@@ -12,6 +12,8 @@ function normalizeApiBase(raw: string | undefined): string {
   }
 }
 
+// Same-origin is the production default: the deployment must route /api/v1 to
+// the backend. An explicit VITE_API_URL is useful for split deployments.
 export const API_BASE_URL = normalizeApiBase(import.meta.env.VITE_API_URL) || '/api/v1';
 
 export function apiUrl(path: string): string {

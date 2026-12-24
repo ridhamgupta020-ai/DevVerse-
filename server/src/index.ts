@@ -14,7 +14,7 @@ import { checkRunnerSetup, execute, RunnerError, type RunnerHealth } from './run
 
 const log=pino({level:process.env.LOG_LEVEL||'info'}); const app=express();
 const origins=[...new Set([
-  'https://dev-verse-opal.vercel.app',
+  'https://client-five-flax-11.vercel.app',
   'http://localhost:5173',
   ...(process.env.ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean),
 ])];

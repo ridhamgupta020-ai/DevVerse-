@@ -31,21 +31,7 @@ declare global {
   }
 }
 
-const localLangs:Lang[]=[{
-  id:'python',
-  name:'Python',
-  version:'3.13',
-  monaco:'python',
-  extension:'py'
-},
-{id:'javascript',
-  name:'JavaScript',
-  version:'Node LTS',
-  monaco:'javascript',
-  extension:'js'
-}];
 const fallback:Lang[]=[
-  ...localLangs,
   ...[['java','Java','OpenJDK 21','java'],
   ['c','C','GCC 14','c'],
   ['cpp','C++','G++ 14','cpp'],
@@ -78,6 +64,7 @@ export default function App(){
     [error,setError]=useState(''),
     [showConnectionDetails,setShowConnectionDetails]=useState(false),
     [connectionTest,setConnectionTest]=useState(''),
+    [serviceStatus,setServiceStatus]=useState<'checking'|'online'|'offline'>('checking'),
     [testingConnection,setTestingConnection]=useState(false),
     [copied,setCopied]=useState(false),
     [mobilePane,setMobilePane]=useState<'editor'|'console'>('editor');
@@ -87,7 +74,7 @@ export default function App(){
     timeoutRef=useRef<ReturnType<typeof setTimeout>|null>(null),
     editorRef=useRef<any>(null);
 
- useEffect(()=>{fetch(`${API_BASE_URL}/languages`).then(r=>r.ok?r.json():Promise.reject()).then((l:Lang[])=>setLangs(l)).catch(()=>setLangs(fallback));},[]);
+ useEffect(()=>{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),5000);fetch(apiUrl('languages'),{signal:controller.signal}).then(r=>r.ok?r.json():Promise.reject()).then((l:Lang[])=>{setLangs(l);setServiceStatus('online');}).catch(()=>{setLangs([]);setServiceStatus('offline');}).finally(()=>clearTimeout(timer));return()=>{clearTimeout(timer);controller.abort();};},[]);
  const hashApplied=useRef(false);
  useEffect(()=>{const saved=localStorage.getItem(`devverse-code-${language}`);
  let decoded='';
@@ -249,6 +236,7 @@ setResult(r);
   if(activeFile===mainFilename)setCode(value);
   else setFiles(prev=>prev.map(f=>f.filename===activeFile?{...f,code:value}:f));
 };
+ const switchLanguage=(next:string)=>{if(next===language)return;localStorage.setItem(`devverse-code-${language}`,code);localStorage.setItem(`devverse-files-${language}`,JSON.stringify(files));setLanguage(next);};
  const addFile=()=>{if(!['java','c','cpp'].includes(language)||files.length>=8)return;
   const ext=language==='java'?'.java':'.h';
   const name=prompt(`New ${language==='java'?'Java class':'header'
@@ -280,6 +268,7 @@ setActiveFile(name);
   }catch{setError('Could not create or copy a share link. The source may exceed the URL size limit.');}
   };
   const reset=()=>{
+    if(!window.confirm('Reset this file and discard its current contents?'))return;
     if(activeFile===mainFilename)setCode(starters[language]||'');
     else setFiles(prev=>prev.map(f=>f.filename===activeFile?{...f,code:''}:f));
   };
@@ -317,11 +306,11 @@ setActiveFile(name);
  <div className="toolbar">
   <div className="select-wrap">
     <Code2 size={15}/>
-    <select aria-label="Language" value={language} onChange={e=>setLanguage(e.target.value)}>{langs.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select><ChevronDown size={14}/></div><span className="version-pill">{current.version}</span><span className="toolbar-sep"/><button className="font-control" onClick={()=>setFontSize(s=>Math.max(11,s-1))}>A−</button><span className="font-size">{fontSize}px</span><button className="font-control" onClick={()=>setFontSize(s=>Math.min(22,s+1))}>A+</button><div className="toolbar-spacer"/><span className="save-state"><span className="save-dot"/>Saved locally</span><button className="reset-btn" onClick={reset}><RotateCcw size={14}/>Reset</button></div>
+    <select aria-label="Language" value={language} onChange={e=>switchLanguage(e.target.value)}>{langs.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select><ChevronDown size={14}/></div><span className="version-pill">{current.version}</span><span className="toolbar-sep"/><button className="font-control" onClick={()=>setFontSize(s=>Math.max(11,s-1))}>A−</button><span className="font-size">{fontSize}px</span><button className="font-control" onClick={()=>setFontSize(s=>Math.min(22,s+1))}>A+</button><div className="toolbar-spacer"/><span className="save-state"><span className="save-dot"/>Saved locally</span><button className="reset-btn" onClick={reset}><RotateCcw size={14}/>Reset</button></div>
  <main className="workspace"><section className={`editor-panel ${mobilePane==='console'?'mobile-hidden':''}`}><div className="panel-heading"><div className="file-tabs"><button className={`file-tab ${activeFile===mainFilename?'active-file':''}`} onClick={()=>setActiveFile(mainFilename)}><span className="file-dot"/>{mainFilename}</button>{files.map(f=><button key={f.filename} className={`file-tab ${activeFile===f.filename?'active-file':''}`} onClick={()=>setActiveFile(f.filename)}><span className="file-dot extra-dot"/>{f.filename}<span onClick={e=>{e.stopPropagation();setFiles(prev=>prev.filter(x=>x.filename!==f.filename));setActiveFile(mainFilename);}} className="tab-close">×</span></button>)}{['java','c','cpp'].includes(language)&&<button className="add-file" title="Add source file" onClick={addFile}>+</button>}</div><div className="panel-tools"><span>UTF-8</span><span>Spaces: 2</span></div></div><div className="editor-wrap"><Editor key={`${language}-${activeFile}`} height="100%" language={activeFile.endsWith('.h')?(language==='c'?'c':'cpp'):current.monaco} value={displayCode} onChange={v=>setActiveCode(v||'')} onMount={editor=>{editorRef.current=editor}} theme={theme} options={{fontSize,fontFamily:'JetBrains Mono, monospace',minimap:{enabled:false},scrollBeyondLastLine:false,automaticLayout:true,padding:{top:20,bottom:20},lineNumbers:'on',renderLineHighlight:'all',wordWrap:'on',tabSize:2,overviewRulerBorder:false,hideCursorInOverviewRuler:true,contextmenu:true}}/></div><div className="editor-footer"><span>Ln {editorRef.current?.getPosition()?.lineNumber||1}, Col {editorRef.current?.getPosition()?.column||1}</span><span>DevVerse Editor</span></div></section>
  <div className="mobile-switch"><button className={mobilePane==='editor'?'active':''} onClick={()=>setMobilePane('editor')}><Code2 size={14}/>Editor</button><button className={mobilePane==='console'?'active':''} onClick={()=>setMobilePane('console')}><Terminal size={14}/>Console</button></div>
  <section className={`console-panel ${mobilePane==='editor'?'mobile-hidden':''}`}><div className="console-top"><div className="console-tabs"><button className={tab==='output'?'selected':''} onClick={()=>setTab('output')}>Output</button><button className={tab==='errors'?'selected':''} onClick={()=>setTab('errors')}>Errors{result?.stderr&&<span className="error-count">1</span>}</button><button className={tab==='stdin'?'selected':''} onClick={()=>setTab('stdin')}>Input</button></div><div className="console-tools">{result&&<><span className={`status-badge ${result.status}`}>{result.status.replace('_',' ')}</span><span className="runtime">{result.timeMs} ms</span></>}</div></div>
  {tab==='stdin'?<div className="stdin-area"><div className="stdin-label">Standard input <span>Provide input for your program</span></div><textarea value={stdin} onChange={e=>setStdin(e.target.value)} placeholder="Type input here..." /></div>:<div className="output-area">{error&&<div className="backend-error"><span className="error-mark">!</span><div><strong>{error.startsWith('Cannot reach')?'Server is not responding':error.startsWith('Mixed content')?'Mixed content blocked':error.startsWith('The request timed out')?'Request timed out':error.startsWith('Server returned HTTP')?'Server response error':'Execution service error'}</strong><p>{error}</p>{showConnectionDetails&&<small className="connection-details">Connection details: {API_BASE_URL}</small>}{connectionTest&&<small className="connection-details">{connectionTest}</small>}<div className="connection-actions"><button onClick={()=>void run()}>Retry <ExternalLink size={12}/></button><button onClick={()=>void testConnection()} disabled={testingConnection}>{testingConnection?'Testing…':'Test connection'}</button></div></div></div>}{!error&&!result&&!busy&&<div className="empty-output"><div className="empty-icon"><Terminal size={20}/></div><strong>Ready when you are</strong><span>Run your code to see the output here</span><kbd>Ctrl <b>+</b> Enter</kbd></div>}{busy&&<div className="running"><LoaderCircle size={18}/><span>Running your code…</span></div>}{result&&!error&&<pre className="result-text">{tab==='output'?result.stdout||(!result.stderr?'Program finished with no output.':''):result.stderr||'No errors to display.'}</pre>}</div>}
  <div className="console-footer"><span><span className="connection-dot"/>Server runtime</span>{result&&<span>Exit code: {result.exitCode??'—'}</span>}</div></section></main>
- <footer className="bottom-bar"><div className="bottom-left"><span className="online-dot"/>All systems operational<span className="bottom-divider"/><span>11 languages</span></div><div className="bottom-right"><span>Built for curious minds</span><span className="bottom-divider"/><span className="brand-mini">DevVerse <span>✳</span></span></div><div className="run-buttons">{busy&&<button className="stop-btn" onClick={stop}><Square size={13} fill="currentColor"/>Stop</button>}<button className="run-btn" onClick={()=>void run()} disabled={busy}><Play size={14} fill="currentColor"/>{busy?'Running':'Run'}<kbd>⌘ ↵</kbd></button></div></footer></div>
+ <footer className="bottom-bar"><div className="bottom-left"><span className={`online-dot ${serviceStatus}`}/>{serviceStatus==='online'?'Execution service ready':serviceStatus==='checking'?'Checking service…':'Execution service unavailable'}<span className="bottom-divider"/><span>{langs.length} languages</span></div><div className="bottom-right"><span>Built for curious minds</span><span className="bottom-divider"/><span className="brand-mini">DevVerse <span>✳</span></span></div><div className="run-buttons">{busy&&<button className="stop-btn" onClick={stop}><Square size={13} fill="currentColor"/>Stop</button>}<button className="run-btn" onClick={()=>void run()} disabled={busy||serviceStatus==='offline'}><Play size={14} fill="currentColor"/>{busy?'Running':'Run'}<kbd>{/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl'} ↵</kbd></button></div></footer></div>
 }
