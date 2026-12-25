@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101216">
+<title>CodeForge — Local code studio</title>
+<link rel="stylesheet" href="/app.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark" aria-hidden="true">&lt;/&gt;</span><div><strong>CodeForge<span class="brand-period">.</span></strong><small>LOCAL CODE STUDIO</small></div></div>
+  <div class="top-right"><div class="engine" id="engine"><span class="dot"></span><span id="engine-label">Checking local engine</span></div><button class="icon-btn" id="theme" title="Toggle light and dark theme" aria-label="Toggle light and dark theme">☼</button><button class="button ghost" id="help">Setup</button></div>
+</header>
+<main>
+  <section class="intro"><div><div class="eyebrow">WORKSPACE</div><h1>Write. Run. Refine.</h1><p>Compile and execute code with your own local runtime.</p></div><div class="shortcut"><kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> to run</div></section>
+  <section class="workspace" aria-label="Code workspace">
+    <aside class="sidebar">
+      <div class="section-label">LANGUAGES</div>
+      <div id="languages" class="languages">
+        <button data-lang="c" class="language active"><span class="lang-icon c">C</span><span><strong>C</strong><small>GCC · C17</small></span><span class="active-indicator"></span></button>
+        <button data-lang="cpp" class="language"><span class="lang-icon cpp">C++</span><span><strong>C++</strong><small>G++ · C++20</small></span><span class="active-indicator"></span></button>
+        <button data-lang="python" class="language"><span class="lang-icon py">Py</span><span><strong>Python</strong><small>Python 3</small></span><span class="active-indicator"></span></button>
+        <button data-lang="javascript" class="language"><span class="lang-icon js">JS</span><span><strong>JavaScript</strong><small>Node.js</small></span><span class="active-indicator"></span></button>
+      </div>
+      <div class="side-divider"></div>
+      <div class="section-label">STARTER SNIPPETS</div>
+      <div id="snippets" class="snippets"></div>
+      <div class="sidebar-bottom"><div class="shield">◈</div><div><strong>Isolated execution</strong><small>Network disabled in workers</small></div></div>
+    </aside>
+    <section class="editor-panel">
+      <div class="editor-titlebar"><div class="file-tab"><span id="file-icon">C</span><strong id="filename">main.c</strong><span id="saved-dot" title="Saved on this device">●</span></div><div class="editor-actions"><button id="reset" title="Reset to starter code" aria-label="Reset code">↺</button><button id="copy" title="Copy code" aria-label="Copy code">⧉</button><button id="download" title="Download source file" aria-label="Download source">↓</button></div></div>
+      <div class="editor-toolbar"><span id="compiler-label">GCC / C17</span><div class="editor-toolbar-right"><button id="font-down" title="Decrease editor font">A−</button><button id="font-up" title="Increase editor font">A+</button><button id="run" class="run-button"><span aria-hidden="true">▶</span> Run code <span class="run-shortcut">⌘↵</span></button></div></div>
+      <div class="code-area" id="code-area">
+        <div id="line-numbers" aria-hidden="true">1</div>
+        <div class="editor-scroll"><pre id="highlight" aria-hidden="true"></pre><textarea id="code" aria-label="Source code editor" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="64000"></textarea></div>
+      </div>
+      <div class="editor-footer"><span id="position">Ln 1, Col 1</span><span id="code-size">0 B</span><span class="spacer"></span><span>UTF-8</span><span>Spaces: 4</span></div>
+    </section>
+    <section class="io-panel" aria-label="Input and output">
+      <div class="io-title"><div class="io-title-icon">&gt;_</div><strong>Execution</strong><button id="history" class="icon-btn" title="Run history" aria-label="Run history">◷</button></div>
+      <div class="input-head"><div class="tabs"><button class="tab active" data-input-tab="stdin">Input</button><button class="tab" data-input-tab="tests">Test cases</button></div><button id="clear-input" class="text-btn">Clear</button></div>
+      <div id="stdin-panel" class="input-pane"><label for="stdin">Standard input <span>Optional</span></label><textarea id="stdin" maxlength="32000" spellcheck="false" placeholder="Enter input values here…"></textarea></div>
+      <div id="tests-panel" class="input-pane hidden"><label for="test-input">Test input</label><textarea id="test-input" placeholder="Input passed to your program" maxlength="32000"></textarea><label for="expected">Expected output</label><textarea id="expected" placeholder="Expected program output" maxlength="32768"></textarea><button id="run-test" class="button test-button">Run test case</button></div>
+      <div class="output-head"><div class="tabs"><button class="tab active" data-output-tab="output">Output</button><button class="tab" data-output-tab="diagnostics">Diagnostics <span id="diagnostic-count" class="count hidden">!</span></button></div><button id="clear-output" class="text-btn">Clear</button></div>
+      <div class="result-header"><span id="result-status" class="result-status"><i></i> Ready</span><span id="result-time">— ms</span></div>
+      <div id="terminal" role="log" aria-live="polite"><div id="empty-output" class="empty-output"><div class="terminal-symbol">&gt;_</div><strong>Your output appears here</strong><p>Run your program to see its results.</p></div><pre id="output-text" class="hidden"></pre></div>
+      <div id="test-result" class="test-result hidden"></div>
+      <div class="io-footer"><span>Execution limit: 4s</span><span>512 MB sandbox</span></div>
+    </section>
+  </section>
+  <footer class="footer"><span>CodeForge · Self-hosted compiler</span><span><span class="mini-dot"></span> No third-party execution API</span></footer>
+</main>
+<dialog id="modal"><div class="modal-head"><h2 id="modal-title">Local engine setup</h2><button id="close-modal" class="icon-btn" aria-label="Close dialog">×</button></div><div id="modal-body"></div></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

@@ -1,51 +1,86 @@
-# DevVerse
+# CodeForge — self-hosted local code studio
 
-DevVerse is a self-hosted online compiler. One production image serves the React editor and `/api/v1` API from the same origin. Every language is sent to your server; no third-party code execution API is used.
+CodeForge is an actual local web compiler, not a third-party compiler API wrapper. The browser talks to a Python HTTP server on the same machine. The server launches a new Docker container with GCC, G++, Python or Node.js for each submission.
 
-## Build and develop
+## Quick start (macOS / Linux)
 
-Use Node.js 22 or newer. Install dependencies and build both workspaces from the repository root:
+Requirements: Python 3.10+ and Docker Desktop (macOS) or Docker Engine (Linux). Windows users can use WSL2 with Docker Desktop integration.
 
-```sh
-npm install
-npm run build
-npm test
+1. Extract the ZIP and open a terminal in the extracted `CodeForge` directory.
+2. Start Docker and wait for the engine to be ready.
+3. Run:
+
+   ```bash
+   bash start.sh
+   ```
+
+4. Open **http://127.0.0.1:8080** in your browser.
+
+First launch downloads the Debian base image and installs the compiler packages inside the image. Internet is required for this initial build only. Subsequent launches use the existing local image. No third-party execution API, API key, database, or paid account is needed. Every user program runs locally with container networking disabled.
+
+To use a different port: `bash start.sh --port 8090`.
+To rebuild the runner after changing it: `docker build -t codeforge-runner:local runner`.
+To launch after building: `python3 server.py`.
+Press Ctrl+C in the terminal to stop serving.
+
+## Supported languages
+
+| Language | Local engine | Source |
+|---|---|---|
+| C | GCC, C17 | main.c |
+| C++ | G++, C++20 | main.cpp |
+| Python | Python 3 | main.py |
+| JavaScript | Node.js | main.js |
+
+The UI includes per-language saved drafts, lightweight syntax highlighting, line numbers, indentation, custom stdin, starter snippets, a single custom test case with expected output, compiler/runtime diagnostics, output and execution timing, history of the 15 latest runs, dark/light theme, source download and keyboard shortcuts. Test comparison normalizes CRLF and ignores trailing whitespace at the end of the entire output. Drafts, input and run history are stored in the browser's local storage; no account is required.
+
+## Try it
+
+Select C and press **Run code** for Hello World. Choose **Read two numbers** and put `3 5` into Input. Output should be `8`. To test the same code, open Test cases, enter `3 5` in Test input and `8` in Expected output, then click Run test case.
+
+Python and JavaScript run in local interpreters; C/C++ compile to native executables first. No interactive terminal or multi-file projects in this version. Input is submitted once as stdin; prompts that need live interaction are not supported.
+
+## Architecture
+
+```
+Browser (HTML / CSS / JS)
+         | same-origin HTTP, localhost
+         v
+Python standard-library server
+         | Docker CLI (no external execution API)
+         v
+Fresh isolated container
+    compile -> run -> return bounded result
+         | container removed
+         v
+Browser console
 ```
 
-For local development, copy `server/.env.example` to `server/.env`, set `EXEC_MODE=docker` and start the API and Vite client with `npm run dev`. Vite proxies `/api` to `http://localhost:5001`. `VITE_API_URL` is optional; if unset, the app uses `/api/v1` on its current origin.
+The API is internal to your own application: `GET /api/health` and `POST /api/run`, JSON request with `language`, `code`, and optional `stdin`. An HTTP API is necessary for the web browser to communicate with the self-hosted server, but it never sends programs to a third-party compiler service.
 
-## Execution modes
+## Resource controls and limitations
 
-- `EXEC_MODE=docker`: every run gets a fresh Docker container with networking disabled, 128 MiB memory and swap, 0.5 CPU, a 64 PID limit, a read-only root, 16 MiB tmpfs mounts, UID 10001, dropped capabilities and `no-new-privileges`. Compile/runtime deadlines are 10/5 seconds; containers are removed after each run. The server must access `/var/run/docker.sock` and the runner images must be built with `bash deploy/build-runners.sh`.
-- `EXEC_MODE=local`: compilers/runtimes are included in the production image. Commands come from fixed argv arrays and use `spawn`, a fresh temporary working directory, a separate `runner` user, minimal child environment, `prlimit`, process-group timeouts, output caps and cleanup. This is **less isolated**: it is not a container per run and it cannot guarantee network isolation on generic Render/Railway hosts. Do not use it for hostile public workloads that require network denial or Docker-grade filesystem isolation. Node/JVM need larger virtual address mappings; their managed heaps are separately capped.
+- Runs use a fresh non-root container, read-only root filesystem, temporary /tmp, no host volume mounts, no network, no added capabilities, no-new-privileges, bounded processes, one CPU and 512 MB memory/swap.
+- Compilation wall timeout 12 seconds, execution wall timeout 4 seconds; CPU limits also apply. The request-level worker timeout is 23 seconds, plus cleanup.
+- Source limited to 64 KB, stdin to 32 KB, stdout/stderr displayed up to 32 KB each; host protocol output also bounded.
+- Two concurrent runs maximum; further submissions receive HTTP 429.
+- The server intentionally binds only to loopback. It rejects cross-origin execution and unexpected Host values. No unsafe direct-host fallback.
+- Docker is an isolation layer, not a complete hostile multi-tenant security boundary. Use a dedicated host/VM or hardened sandbox runtime, rootless Docker where appropriate, authenticated access, rate limiting, monitoring, patch management and security review before exposing this to other people or the public. Do not simply expose the local port to the internet. Anyone with access to the local web app can execute submitted code in containers.
 
-Both modes use `server/src/languages.ts`. Available languages are Python 3.13, JavaScript/Node, Java, C, C++, Go, Rust, TypeScript, PHP, Ruby and Bash. API responses contain `stdout`, `stderr`, `exitCode`, `timeMs` and a status (`success`, `compile_error`, `runtime_error`, `timeout` or `memory_limit`).
+## Verification
 
-## API
+Run `python3 -m unittest discover -s tests -v`. The test suite exercises trusted sample programs directly against the worker logic and tests HTTP validation and the Docker configuration with mocks. It does **not** run arbitrary submissions on the host. The separate `tests/docker_smoke.py` script checks real Docker execution after the image is built:
 
-- `GET /api/v1/health`
-- `GET /live` (process liveness; does not check runner readiness)
-- `GET /api/v1/languages`
-- `POST /api/v1/execute` with `{"language":"python","code":"print('hello')","stdin":""}`
+```bash
+python3 tests/docker_smoke.py
+```
 
-Code is limited to 100 KB; combined source files are limited to 100 KB and stdin to 64 KB. The API uses Helmet, an origin allowlist, per-IP rate limiting, a bounded execution queue and an optional `ACCESS_KEY`. When configured, the client asks for the key and keeps it only in session storage. CORS is not authentication.
+The 17 unit tests passed during development. JavaScript syntax and Python source checks passed. The development environment used to create this ZIP did not have Docker installed, so image build, container launch and full isolation behavior could not be verified here. Browser automation could not launch its Chromium executable, so visual and interactive browser QA remains unverified. The Docker smoke test is included for your machine.
 
-`/api/v1/health` is a readiness check and returns HTTP 503 until runner setup succeeds. `/live` only indicates that the HTTP process is responding. Configure `ALLOWED_ORIGINS` with comma-separated exact origins and set a strong `ACCESS_KEY` before exposing an instance publicly. The current optional key is shared by all users; it is not user identity or per-user quota enforcement.
+## Files
 
-## Deploy one service
-
-### Render or Railway
-
-Create one web service from the repository root and select the root `Dockerfile`. Set `EXEC_MODE=local`, `NODE_ENV=production`, and the platform-provided `PORT`. Optionally set `ACCESS_KEY`. No `VITE_API_URL` or separate Vercel project is needed; the image serves both editor and API on the same origin. See [deployment instructions](deploy/DEPLOY.md).
-
-Local mode has weaker isolation than Docker mode, as described above. Run the Docker-mode hostile-code checks on a disposable VPS before making the service public.
-
-### VPS with Docker
-
-Set `EXEC_MODE=docker` in `server/.env`, build the language runner images, then start the `app-docker` Compose profile. It mounts the Docker socket, which gives the API root-equivalent authority over the VPS. Follow [deploy/DEPLOY.md](deploy/DEPLOY.md) for Nginx and HTTPS steps.
-
-When the unified deployment is live and verified, delete the old separate Vercel **server** project. The old Vercel client is also no longer the live site; repoint any custom domain to the unified service, verify it, then retire that client project. No Vercel environment variable is needed.
-
-## Verify
-
-Use the curl examples and containment checks in [deploy/TESTING.md](deploy/TESTING.md). Network and hostile-process containment claims apply to Docker mode; local mode cannot provide network namespace isolation on arbitrary hosts.
+- `server.py` — local HTTP server and Docker orchestration
+- `runner/Dockerfile`, `runner/execute.py` — real local compile and run engine
+- `web/` — responsive coding interface
+- `start.sh` — build-on-first-run launcher
+- `tests/` — unit tests and Docker smoke checks

@@ -1,2 +1,0 @@
-# Optional only when the API is hosted separately. Leave unset for same-origin routing.
-# VITE_API_URL=https://api.example.com/api/v1
