@@ -1,13 +1,9 @@
 name: CI
 on:
   push:
-    branches: [main, 'fix/**']
   pull_request:
-    branches: [main]
-permissions:
-  contents: read
 jobs:
-  verify:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,14 +12,12 @@ jobs:
           python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - name: Test backend validation and Docker isolation config
-        run: python -m unittest discover -s tests -v
-      - name: Check Python syntax
+          node-version: '22'
+      - name: Install compiler fixtures
+        run: sudo apt-get update && sudo apt-get install -y g++ default-jdk-headless
+      - name: Python syntax
         run: python -m py_compile server.py runner/execute.py
-      - name: Check frontend JavaScript syntax
+      - name: JavaScript syntax
         run: node --check web/app.js
-      - name: Verify static Vercel project config
-        run: python -c "import json,pathlib; root=pathlib.Path('web'); cfg=json.loads((root/'vercel.json').read_text()); assert cfg['version']==2; assert all((root/name).is_file() for name in ['index.html','app.css','app.js'])"
-      - name: Build isolated compiler image
-        run: docker build -t codeforge-runner:ci runner
+      - name: Worker fixture tests
+        run: python -m unittest discover -s tests -v

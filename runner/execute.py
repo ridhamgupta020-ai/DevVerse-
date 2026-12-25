@@ -12,6 +12,7 @@ from pathlib import Path
 LANGUAGES = {
     "c": ("main.c", ["gcc", "-std=c17", "-O2", "-Wall", "-Wextra", "-fdiagnostics-color=never", "main.c", "-lm", "-o", "program"], ["./program"]),
     "cpp": ("main.cpp", ["g++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-fdiagnostics-color=never", "main.cpp", "-o", "program"], ["./program"]),
+    "java": ("Main.java", ["javac", "-encoding", "UTF-8", "Main.java"], ["java", "-Xmx96m", "Main"]),
     "python": ("main.py", None, ["python3", "-I", "-B", "main.py"]),
     "javascript": ("main.js", None, ["node", "--max-old-space-size=96", "main.js"]),
 }

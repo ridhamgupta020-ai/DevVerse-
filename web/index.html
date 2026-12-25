@@ -3,13 +3,14 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101216">
-<title>CodeForge — Local code studio</title>
+<title>DevVerse — Local code studio</title>
 <link rel="stylesheet" href="/app.css">
+<script defer src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="mark" aria-hidden="true">&lt;/&gt;</span><div><strong>CodeForge<span class="brand-period">.</span></strong><small>LOCAL CODE STUDIO</small></div></div>
+  <div class="brand"><span class="mark" aria-hidden="true">&lt;/&gt;</span><div><strong>DevVerse<span class="brand-period">.</span></strong><small>LOCAL CODE STUDIO</small></div></div>
   <div class="top-right"><div class="engine" id="engine"><span class="dot"></span><span id="engine-label">Checking local engine</span></div><button class="icon-btn" id="theme" title="Toggle light and dark theme" aria-label="Toggle light and dark theme">☼</button><button class="button ghost" id="help">Setup</button></div>
 </header>
 <main>
@@ -20,6 +21,7 @@
       <div id="languages" class="languages">
         <button data-lang="c" class="language active"><span class="lang-icon c">C</span><span><strong>C</strong><small>GCC · C17</small></span><span class="active-indicator"></span></button>
         <button data-lang="cpp" class="language"><span class="lang-icon cpp">C++</span><span><strong>C++</strong><small>G++ · C++20</small></span><span class="active-indicator"></span></button>
+        <button data-lang="java" class="language"><span class="lang-icon cpp">J</span><span><strong>Java</strong><small>JDK 21</small></span><span class="active-indicator"></span></button>
         <button data-lang="python" class="language"><span class="lang-icon py">Py</span><span><strong>Python</strong><small>Python 3</small></span><span class="active-indicator"></span></button>
         <button data-lang="javascript" class="language"><span class="lang-icon js">JS</span><span><strong>JavaScript</strong><small>Node.js</small></span><span class="active-indicator"></span></button>
       </div>
@@ -32,6 +34,7 @@
       <div class="editor-titlebar"><div class="file-tab"><span id="file-icon">C</span><strong id="filename">main.c</strong><span id="saved-dot" title="Saved on this device">●</span></div><div class="editor-actions"><button id="reset" title="Reset to starter code" aria-label="Reset code">↺</button><button id="copy" title="Copy code" aria-label="Copy code">⧉</button><button id="download" title="Download source file" aria-label="Download source">↓</button></div></div>
       <div class="editor-toolbar"><span id="compiler-label">GCC / C17</span><div class="editor-toolbar-right"><button id="font-down" title="Decrease editor font">A−</button><button id="font-up" title="Increase editor font">A+</button><button id="run" class="run-button"><span aria-hidden="true">▶</span> Run code <span class="run-shortcut">⌘↵</span></button></div></div>
       <div class="code-area" id="code-area">
+        <div id="monaco-editor" aria-label="Source code editor"></div>
         <div id="line-numbers" aria-hidden="true">1</div>
         <div class="editor-scroll"><pre id="highlight" aria-hidden="true"></pre><textarea id="code" aria-label="Source code editor" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="64000"></textarea></div>
       </div>
@@ -49,7 +52,7 @@
       <div class="io-footer"><span>Execution limit: 4s</span><span>512 MB sandbox</span></div>
     </section>
   </section>
-  <footer class="footer"><span>CodeForge · Self-hosted compiler</span><span><span class="mini-dot"></span> No third-party execution API</span></footer>
+  <footer class="footer"><span>DevVerse · Self-hosted compiler</span><span><span class="mini-dot"></span> No third-party execution API</span></footer>
 </main>
 <dialog id="modal"><div class="modal-head"><h2 id="modal-title">Local engine setup</h2><button id="close-modal" class="icon-btn" aria-label="Close dialog">×</button></div><div id="modal-body"></div></dialog>
 <div id="toast" role="status"></div>

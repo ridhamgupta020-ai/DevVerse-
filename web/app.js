@@ -1,21 +1,25 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const code = $("code"), stdin = $("stdin"), enc = new TextEncoder();
+let monacoEditor=null;
 const presets = {
  c: {file:"main.c", icon:"C", compiler:"GCC / C17", snippets:{
- "Hello world":'#include <stdio.h>\n\nint main(void) {\n    printf("Hello, CodeForge!\\n");\n    return 0;\n}\n',
+ "Hello world":'#include <stdio.h>\n\nint main(void) {\n    printf("Hello, DevVerse!\\n");\n    return 0;\n}\n',
  "Read two numbers":'#include <stdio.h>\n\nint main(void) {\n    int a, b;\n    if (scanf("%d %d", &a, &b) != 2) return 1;\n    printf("%d\\n", a + b);\n    return 0;\n}\n',
  "Array traversal":'#include <stdio.h>\n\nint main(void) {\n    int arr[] = {4, 8, 15, 16, 23, 42};\n    for (int i = 0; i < 6; i++) {\n        printf("%d\\n", arr[i]);\n    }\n    return 0;\n}\n'}},
  cpp:{file:"main.cpp",icon:"C++",compiler:"G++ / C++20",snippets:{
- "Hello world":'#include <iostream>\n\nint main() {\n    std::cout << "Hello, CodeForge!\\n";\n    return 0;\n}\n',
+ "Hello world":'#include <iostream>\n\nint main() {\n    std::cout << "Hello, DevVerse!\\n";\n    return 0;\n}\n',
  "Read two numbers":'#include <iostream>\n\nint main() {\n    int a, b;\n    if (!(std::cin >> a >> b)) return 1;\n    std::cout << a + b << "\\n";\n}\n',
  "Sort a vector":'#include <algorithm>\n#include <iostream>\n#include <vector>\n\nint main() {\n    std::vector<int> values{5, 2, 9, 1};\n    std::sort(values.begin(), values.end());\n    for (int x : values) std::cout << x << " ";\n}\n'}},
+ java:{file:"Main.java",icon:"J",compiler:"OpenJDK / javac",snippets:{
+ "Hello world":'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, DevVerse!");\n    }\n}\n',
+ "Read two numbers":'import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        System.out.println(in.nextInt() + in.nextInt());\n    }\n}\n'}},
  python:{file:"main.py",icon:"Py",compiler:"Python 3 / Interpreter",snippets:{
- "Hello world":'def main():\n    print("Hello, CodeForge!")\n\nif __name__ == "__main__":\n    main()\n',
+ "Hello world":'def main():\n    print("Hello, DevVerse!")\n\nif __name__ == "__main__":\n    main()\n',
  "Read two numbers":'a, b = map(int, input().split())\nprint(a + b)\n',
  "List comprehension":'numbers = [1, 2, 3, 4, 5]\nsquares = [n ** 2 for n in numbers]\nprint(squares)\n'}},
  javascript:{file:"main.js",icon:"JS",compiler:"Node.js / Runtime",snippets:{
- "Hello world":'const message = "Hello, CodeForge!";\nconsole.log(message);\n',
+ "Hello world":'const message = "Hello, DevVerse!";\nconsole.log(message);\n',
  "Read two numbers":'const fs = require("node:fs");\nconst [a, b] = fs.readFileSync(0, "utf8")\n  .trim().split(/\\s+/).map(Number);\nconsole.log(a + b);\n',
  "Array methods":'const numbers = [1, 2, 3, 4, 5];\nconst squares = numbers.map(n => n * n);\nconsole.log(squares);\n'}}
 };
@@ -47,16 +51,17 @@ function syntax(s){
 function scrollSync(){$("highlight").scrollTop=code.scrollTop;$("highlight").scrollLeft=code.scrollLeft;$("line-numbers").scrollTop=code.scrollTop;}
 function position(){const before=code.value.slice(0,code.selectionStart),lines=before.split("\n");$("position").textContent="Ln "+lines.length+", Col "+(lines.at(-1).length+1);}
 function updateEditor(persist=true){$("highlight").innerHTML=syntax(code.value);$("line-numbers").textContent=Array.from({length:code.value.split("\n").length},(_,i)=>i+1).join("\n");$("code-size").textContent=enc.encode(code.value).length+" B";position();scrollSync();if(persist){drafts[language]=code.value;const ok=save("drafts",drafts);$("saved-dot").title=ok?"Saved on this device":"Local save unavailable";$("saved-dot").textContent=ok?"●":"○";}}
+function loadMonaco(){if(!window.require)return;window.require.config({paths:{vs:"https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs"}});window.require(["vs/editor/editor.main"],()=>{const node=$("monaco-editor");monacoEditor=monaco.editor.create(node,{value:code.value,language:language==="cpp"?"cpp":language==="javascript"?"javascript":language,theme:document.body.classList.contains("light")?"vs":"vs-dark",automaticLayout:true,minimap:{enabled:false},fontSize:font,tabSize:4,wordWrap:"off",scrollBeyondLastLine:false,quickSuggestions:true,suggestOnTriggerCharacters:true});monacoEditor.onDidChangeModelContent(()=>{code.value=monacoEditor.getValue();updateEditor();});node.classList.add("monaco-ready");});}
 function selectLanguage(lang){
  if(running)return;language=lang;save("language",lang);const p=presets[lang];
  document.querySelectorAll(".language").forEach(b=>{const active=b.dataset.lang===lang;b.classList.toggle("active",active);b.setAttribute("aria-pressed",active);});
  $("filename").textContent=p.file;$("file-icon").textContent=p.icon;$("compiler-label").textContent=p.compiler;
- code.value=typeof drafts[lang]==="string"?drafts[lang]:p.snippets["Hello world"];code.scrollTop=0;code.scrollLeft=0;code.setSelectionRange(0,0);updateEditor(false);
+ code.value=typeof drafts[lang]==="string"?drafts[lang]:p.snippets["Hello world"];if(monacoEditor){monacoEditor.setValue(code.value);monaco.editor.setModelLanguage(monacoEditor.getModel(),lang==="cpp"?"cpp":lang==="javascript"?"javascript":lang);}code.scrollTop=0;code.scrollLeft=0;code.setSelectionRange(0,0);updateEditor(false);
  $("snippets").replaceChildren(...Object.entries(p.snippets).map(([name,source])=>{const b=document.createElement("button");b.textContent=name;b.addEventListener("click",()=>{if(running)return;if(code.value!==source&&!confirm("Replace the current source with this snippet?"))return;code.value=source;updateEditor();if(name==="Read two numbers"&&!stdin.value){stdin.value="3 5";save("stdin",stdin.value);}code.focus();});return b;}));
  clearResult();
 }
-function setFont(value){font=Math.max(11,Math.min(22,value));document.body.style.setProperty("--font-size",font+"px");save("font",font);scrollSync();}
-function setTheme(theme){document.body.classList.toggle("light",theme==="light");$("theme").textContent=theme==="light"?"☾":"☼";save("theme",theme);}
+function setFont(value){font=Math.max(11,Math.min(22,value));document.body.style.setProperty("--font-size",font+"px");if(monacoEditor)monacoEditor.updateOptions({fontSize:font});save("font",font);scrollSync();}
+function setTheme(theme){document.body.classList.toggle("light",theme==="light");if(window.monaco&&monacoEditor)monaco.editor.setTheme(theme==="light"?"vs":"vs-dark");$("theme").textContent=theme==="light"?"☾":"☼";save("theme",theme);}
 function setInputTab(tab){inputTab=tab;document.querySelectorAll("[data-input-tab]").forEach(b=>{b.classList.toggle("active",b.dataset.inputTab===tab);b.setAttribute("aria-pressed",b.dataset.inputTab===tab);});$("stdin-panel").classList.toggle("hidden",tab!=="stdin");$("tests-panel").classList.toggle("hidden",tab!=="tests");}
 function setOutputTab(tab){outputTab=tab;document.querySelectorAll("[data-output-tab]").forEach(b=>{b.classList.toggle("active",b.dataset.outputTab===tab);b.setAttribute("aria-pressed",b.dataset.outputTab===tab);});renderOutput();}
 const labels={success:"Completed",compile_error:"Compilation error",runtime_error:"Runtime error",timeout:"Time limit exceeded",output_limit:"Output limit exceeded",worker_error:"Worker unavailable"};
@@ -95,13 +100,13 @@ async function run(testMode=false){
  const response=await fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(40000)});
  data=await response.json();
  if(!data.status)data={status:"worker_error",stdout:"",stderr:data.error||"Request failed.",duration_ms:0};
- }catch(err){data={status:"worker_error",stdout:"",stderr:"Could not reach the local execution server. Start CodeForge and try again.",duration_ms:0};}
+ }catch(err){data={status:"worker_error",stdout:"",stderr:"Could not reach the local execution server. Start DevVerse and try again.",duration_ms:0};}
  running=false;$("run").disabled=false;$("run-test").disabled=false;document.querySelectorAll(".language").forEach(b=>b.disabled=false);
  setResult(data,test);
  history.unshift({language:payload.language,date:new Date().toISOString(),result:data});history=history.slice(0,15);save("history",history);health();
 }
 function openModal(title){$("modal-title").textContent=title;$("modal-body").replaceChildren();$("modal").showModal();return $("modal-body");}
-$("help").addEventListener("click",()=>{const b=openModal("Local engine setup");const p=document.createElement("p");p.textContent="Install Python 3 and start Docker Desktop (macOS/Windows) or Docker Engine (Linux). In the extracted CodeForge folder, run:";const pre=document.createElement("pre");pre.textContent="bash start.sh";const note=document.createElement("p");note.textContent="The first start builds the local compiler image. After that, open http://127.0.0.1:8080. No external execution API is used. The server listens only on your own machine.";b.append(p,pre,note);});
+$("help").addEventListener("click",()=>{const b=openModal("Local engine setup");const p=document.createElement("p");p.textContent="Install Python 3 and configure NsJail on a supported Linux server. From the repository, run:";const pre=document.createElement("pre");pre.textContent="bash start.sh";const note=document.createElement("p");note.textContent="Execution stays disabled until NsJail and its profile are installed. Review deploy/ before exposing the service.";b.append(p,pre,note);});
 $("history").addEventListener("click",()=>{const b=openModal("Recent runs");if(!history.length){b.textContent="No runs yet. Execute a program to start your history.";return;}history.forEach(entry=>{const button=document.createElement("button");button.className="history-entry";const a=document.createElement("strong");a.textContent=(entry.language||"").toUpperCase()+" · "+(labels[entry.result?.status]||"Run");const t=document.createElement("span");t.textContent=new Date(entry.date).toLocaleString();button.append(a,t);button.addEventListener("click",()=>{if(!running&&entry.result){setResult(entry.result,null);$("modal").close();}});b.append(button);});const clear=document.createElement("button");clear.textContent="Clear run history";clear.addEventListener("click",()=>{history=[];save("history",history);$("modal").close();toast("Run history cleared");});b.append(clear);});
 $("close-modal").addEventListener("click",()=>$("modal").close());
 $("theme").addEventListener("click",()=>setTheme(document.body.classList.contains("light")?"dark":"light"));
@@ -118,4 +123,4 @@ code.addEventListener("input",()=>updateEditor());code.addEventListener("scroll"
 code.addEventListener("keydown",event=>{if(event.key==="Tab"){event.preventDefault();code.setRangeText("    ",code.selectionStart,code.selectionEnd,"end");updateEditor();}else if(event.key==="Enter"&&!event.ctrlKey&&!event.metaKey){event.preventDefault();const previous=code.value.slice(0,code.selectionStart).split("\n").at(-1);let indent=previous.match(/^\s*/)[0];if(/[{:][ \t]*$/.test(previous))indent+="    ";code.setRangeText("\n"+indent,code.selectionStart,code.selectionEnd,"end");updateEditor();}});
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();run(inputTab==="tests");}});
 stdin.addEventListener("input",()=>save("stdin",stdin.value));stdin.value=read("stdin","")||"";
-setTheme(read("theme","dark"));setFont(font);selectLanguage(language);setInputTab("stdin");health();
+setTheme(read("theme","dark"));setFont(font);selectLanguage(language);setInputTab("stdin");health();setTimeout(loadMonaco,0);
