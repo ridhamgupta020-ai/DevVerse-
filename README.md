@@ -2,6 +2,25 @@
 
 CodeForge is an actual local web compiler, not a third-party compiler API wrapper. The browser talks to a Python HTTP server on the same machine. The server launches a new Docker container with GCC, G++, Python or Node.js for each submission.
 
+## Frontend deployment on Vercel
+
+Deploy `web/` as a static site. In Vercel Project Settings, set **Root Directory** to `web`, choose the **Other** framework preset, and leave the Install Command and Build Command empty (or disabled). Set **Output Directory** to `.`. The Vercel configuration is in `web/vercel.json`; the frontend needs no npm install or build step.
+
+The static Vercel deployment serves the interface only. The compiler API is not deployed to Vercel: this app's Python server binds to loopback and starts Docker containers, which Vercel's static hosting does not provide. To run submitted code, deploy the backend separately on a Docker-enabled Linux server and configure a same-origin reverse proxy from `/api/` to that backend. Keep the browser and API on one origin so the server's same-origin and Host checks remain effective. Do not expose the backend port directly to the public internet.
+
+## Self-hosted compiler backend on Docker-enabled Linux
+
+Use a dedicated, patched Linux VM or server with Python 3, Docker Engine, and a firewall. Restrict access to the machine and its Docker socket to trusted administrators. From the repository checkout:
+
+```bash
+docker build -t codeforge-runner:local runner
+python3 server.py --port 8080
+```
+
+The current server intentionally binds to `127.0.0.1`, so a reverse proxy on the same host can forward `/api/health` and `/api/run` to `127.0.0.1:8080`. Configure the proxy to serve the static files from `web/`, forward only those API paths, preserve the public Host header, and use HTTPS. Add authentication and rate limiting at the proxy before granting access to other users. Do not change the backend bind address to a public interface without a dedicated security review and an appropriate access-control design.
+
+The backend keeps per-run Docker isolation, disabled container networking, non-root execution, read-only root filesystem, no added capabilities, no-new-privileges, process/memory/CPU limits and compile/runtime timeouts. Docker is not a complete hostile multi-tenant boundary; prefer a dedicated VM and consider rootless Docker or a hardened runtime for exposed services. Never add a direct host execution fallback.
+
 ## Quick start (macOS / Linux)
 
 Requirements: Python 3.10+ and Docker Desktop (macOS) or Docker Engine (Linux). Windows users can use WSL2 with Docker Desktop integration.
@@ -75,7 +94,7 @@ Run `python3 -m unittest discover -s tests -v`. The test suite exercises trusted
 python3 tests/docker_smoke.py
 ```
 
-The 17 unit tests passed during development. JavaScript syntax and Python source checks passed. The development environment used to create this ZIP did not have Docker installed, so image build, container launch and full isolation behavior could not be verified here. Browser automation could not launch its Chromium executable, so visual and interactive browser QA remains unverified. The Docker smoke test is included for your machine.
+The unit suite covers trusted worker fixtures, HTTP validation and the Docker invocation configuration. It does not run arbitrary submissions on the host. Docker image build and actual container execution require a Docker-enabled environment and are not implied by the static Vercel deployment. Run the Docker smoke test below on the backend server after building the runner image.
 
 ## Files
 

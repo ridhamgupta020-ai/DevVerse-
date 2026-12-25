@@ -1,6 +1,8 @@
 node_modules/
-client/dist/
-server/dist/
+dist/
+build/
+__pycache__/
+*.py[cod]
 .env
 .env.*
 !.env.example
